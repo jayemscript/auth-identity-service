@@ -38,12 +38,12 @@ export const POLICY_DEFINITIONS: readonly PolicyDefinition[] = [
   },
   {
     key: 'auth.methods',
-    // Catalog only: authentication currently uses password credentials.
+    // Consumers interpret "any" according to the methods their app and client support.
     valueType: 'string_set',
     scope: 'both',
     defaultValue: ['password'],
     availability: 'available',
-    allowedValues: ['password', 'magic_link', 'passkey', 'oauth'],
+    allowedValues: ['password', 'magic_link', 'passkey', 'oauth', 'any'],
   },
   {
     key: 'mfa.required',
@@ -99,7 +99,7 @@ export const POLICY_DEFINITIONS: readonly PolicyDefinition[] = [
   },
   {
     key: 'session.overflow_policy',
-    // Partial: block_new is enforced. Session eviction modes are not implemented.
+    // Implemented: Login revokes sessions by creation time or last refresh when an app reaches its cap.
     valueType: 'string',
     scope: 'both',
     defaultValue: 'block_new',
@@ -116,7 +116,7 @@ export const POLICY_DEFINITIONS: readonly PolicyDefinition[] = [
   },
   {
     key: 'session.ip_binding',
-    // Catalog only: session IP binding and change handling are not implemented.
+    // Partial: strict_revoke is enforced. warn_on_change alerts are not implemented.
     valueType: 'string',
     scope: 'both',
     defaultValue: 'off',
@@ -125,7 +125,7 @@ export const POLICY_DEFINITIONS: readonly PolicyDefinition[] = [
   },
   {
     key: 'token.refresh_rotation',
-    // Catalog only: refresh-token rotation behavior is not selected by this policy yet.
+    // Implemented: strict mode revokes a session when an older refresh-token generation is reused.
     valueType: 'string',
     scope: 'deployment',
     defaultValue: 'rotate',

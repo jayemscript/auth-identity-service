@@ -56,9 +56,15 @@ Use `tokenType: "refresh"` to check a refresh token. `data.active` indicates whe
 { "refreshToken": "{{refreshToken}}" }
 ```
 
-Save both replacement tokens from `data` immediately; refresh tokens rotate, so reusing an earlier generation is rejected.
+Save both replacement tokens from `data` together and serialize refresh calls for each session. Reusing an earlier generation is rejected. Operators can set the deployment-level `token.refresh_rotation` policy to `rotate_with_reuse_detection` to revoke the session and require sign-in when an already-used refresh token is presented again. A duplicate retry can trigger revocation in this mode. The default `rotate` rejects the stale token without revoking the session. `off` remains reserved and keeps the current rotation behavior.
 
-If the app’s active-session limit is reached, login returns `409 Conflict` with a readable `message` and the code `SESSION_LIMIT_REACHED`; end an existing session before signing in again.
+When the app’s active-session limit is reached, `session.overflow_policy` controls login. `block_new` returns `409 Conflict` with code `SESSION_LIMIT_REACHED`. `evict_oldest` revokes the earliest-created active session. `evict_least_active` revokes the session with the oldest successful refresh, falling back to its creation time when it has never been refreshed. Each revoked session is recorded as a `session.revoked` event with reason `session_overflow`.
+
+Live token verification and protected service routes reject evicted sessions immediately. Backends that verify access-token signatures offline cannot see a revocation until the token expires, so use live verification when immediate revocation matters.
+
+Apps can set `session.ip_binding` to `strict_revoke` to bind each session to the client IP recorded at login. A later request from a different IP revokes that session and is rejected. A session created before IP binding, or one without a valid recorded IP, is revoked on its first otherwise valid request with a usable IP. Apps using this policy must provide a client IP on login. Configure `TRUST_PROXY_HOPS` for the actual network path and have the trusted BFF overwrite forwarded IP headers. Network changes can require the user to sign in again. `off` remains the default. `warn_on_change` does not yet send alerts.
+
+Offline JWT signature checks cannot detect IP changes or session revocation. Use live `/v1/auth/verify` for decisions that must enforce IP binding.
 
 ## Logout
 
