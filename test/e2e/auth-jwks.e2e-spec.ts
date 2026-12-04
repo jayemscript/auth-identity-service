@@ -64,7 +64,7 @@ describe('authentication, tokens, and JWKS', () => {
       .post('/v1/auth/verify')
       .set(appHeaders(config.publicAppSlug))
       .send({ token: accessToken, tokenType: 'access' })
-      .expect(201);
+      .expect(200);
     expect(response.body.data).toMatchObject({
       active: true,
       appId: config.publicAppSlug,
@@ -74,7 +74,7 @@ describe('authentication, tokens, and JWKS', () => {
       .post('/v1/auth/verify')
       .set(appHeaders(config.publicAppSlug))
       .send({ token: accessToken, tokenType: 'refresh' })
-      .expect(201);
+      .expect(200);
     expect(wrongType.body.data.active).toBe(false);
   });
 
@@ -113,7 +113,7 @@ describe('authentication, tokens, and JWKS', () => {
       .post('/v1/auth/verify')
       .set(appHeaders(config.publicAppSlug))
       .send({ token: accessToken, tokenType: 'access' })
-      .expect(201);
+      .expect(200);
     expect(verified.body.data.active).toBe(false);
   });
 });

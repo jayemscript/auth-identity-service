@@ -160,7 +160,7 @@ describe('registration endpoints', () => {
       .post('/v1/auth/verify')
       .set(appHeaders(config.verificationAppSlug))
       .send({ token: login.body.data.accessToken, tokenType: 'access' })
-      .expect(201);
+      .expect(200);
     expect(inactive.body.data.active).toBe(false);
     await api()
       .post('/v1/auth/refresh')

@@ -67,7 +67,7 @@ export default function AuthApiPage() {
           method="POST"
           path="/v1/auth/verify"
           title="Verify a token"
-          summary="Check the token type and whether its app-bound session is still active. An inactive or app-mismatched token returns active: false with HTTP 201."
+          summary="Check the token type and whether its app-bound session is still active. An inactive or app-mismatched token is a successful check and returns active: false with HTTP 200."
           authorization="App credential with tokens:verify, or the shared API_KEY fallback."
           request="The token must be issued for the app in X-App-Id. Choose the tokenType that matches the value you are checking."
           requestExample={`{
@@ -78,7 +78,7 @@ export default function AuthApiPage() {
             { field: "token", example: "replace-with-access-token", description: "The signed access or refresh token to check. Replace this sample with the full token string." },
             { field: "tokenType", example: "access", description: "Use access for an access token or refresh for a refresh token. It must match the token's actual type." },
           ]}
-          responseStatus={201}
+          responseStatus={200}
           response={`{
   "message": "This token is active.",
   "data": {
