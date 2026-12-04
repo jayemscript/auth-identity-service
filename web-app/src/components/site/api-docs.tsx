@@ -9,7 +9,13 @@ export interface ApiEndpointProps {
   title: string;
   summary: string;
   authorization: string;
-  request: string;
+  request?: string;
+  requestExample?: string;
+  requestFields?: Array<{
+    field: string;
+    example: string;
+    description: string;
+  }>;
   responseStatus: number;
   response: string;
   errors: string[];
@@ -25,6 +31,8 @@ export function ApiEndpoint({
   summary,
   authorization,
   request,
+  requestExample,
+  requestFields,
   responseStatus,
   response,
   errors,
@@ -34,7 +42,7 @@ export function ApiEndpoint({
   return (
     <section
       aria-labelledby={`${id}-title`}
-      className="scroll-mt-28 rounded-2xl border border-border bg-card p-4 sm:p-6"
+      className="scroll-mt-28 rounded-2xl border border-border bg-card p-4 sm:p-5"
       id={id}
     >
       <div className="flex flex-wrap items-center gap-2">
@@ -47,7 +55,7 @@ export function ApiEndpoint({
         {title}
       </h2>
       <p className="mt-2 text-sm leading-6 text-muted-foreground">{summary}</p>
-      <dl className="mt-4 grid gap-3 rounded-xl border border-border bg-background p-3 text-sm sm:grid-cols-2 sm:p-4">
+      <dl className="mt-3 grid gap-3 rounded-xl border border-border bg-background p-3 text-sm sm:grid-cols-2 sm:p-4">
         <div>
           <dt className="font-semibold text-foreground">Authorization</dt>
           <dd className="mt-1 leading-6 text-muted-foreground">{authorization}</dd>
@@ -57,28 +65,44 @@ export function ApiEndpoint({
           <dd className="mt-1 leading-6 text-muted-foreground">{rateLimit}</dd>
         </div>
       </dl>
-      <div className="mt-5 grid gap-5 lg:grid-cols-2">
+      <div className="mt-4 grid gap-4 lg:grid-cols-2">
         <div className="min-w-0">
           <h3 className="text-sm font-semibold text-foreground">Request</h3>
-          <pre className="mt-2 max-w-full overflow-x-auto rounded-lg border border-border bg-background p-3 text-xs leading-6 text-muted-foreground sm:text-sm">
-            <code>{request}</code>
-          </pre>
+          {request ? <p className="mt-2 text-sm leading-6 text-muted-foreground">{request}</p> : null}
+          {requestExample ? (
+            <pre className="mt-2 max-w-full overflow-hidden rounded-lg border border-border bg-background p-3 text-xs leading-6 text-muted-foreground whitespace-pre-wrap break-words sm:text-sm">
+              <code>{requestExample}</code>
+            </pre>
+          ) : null}
+          {requestFields?.length ? (
+            <dl className="mt-2 grid gap-2 sm:grid-cols-2">
+              {requestFields.map((field) => (
+                <div className="min-w-0 rounded-lg border border-border bg-background p-3" key={field.field}>
+                  <dt className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                    <code className="rounded bg-primary/10 px-1.5 py-0.5 text-xs font-semibold text-primary">{field.field}</code>
+                    <code className="break-words text-xs text-foreground">{field.example}</code>
+                  </dt>
+                  <dd className="mt-2 text-xs leading-5 text-muted-foreground">{field.description}</dd>
+                </div>
+              ))}
+            </dl>
+          ) : null}
         </div>
         <div className="min-w-0">
           <h3 className="text-sm font-semibold text-foreground">Success · {responseStatus}</h3>
-          <pre className="mt-2 max-w-full overflow-x-auto rounded-lg border border-border bg-background p-3 text-xs leading-6 text-muted-foreground sm:text-sm">
+          <pre className="mt-2 max-w-full overflow-hidden rounded-lg border border-border bg-background p-3 text-xs leading-6 text-muted-foreground whitespace-pre-wrap break-words sm:text-sm">
             <code>{response}</code>
           </pre>
         </div>
       </div>
-      <div className="mt-4 text-sm leading-6 text-muted-foreground">
+      <div className="mt-3 text-sm leading-6 text-muted-foreground">
         <span className="font-semibold text-foreground">Possible errors</span>
         <ul className="mt-1 list-inside list-disc">
           {errors.map((error) => <li key={error}>{error}</li>)}
         </ul>
       </div>
       {curl ? (
-        <div className="mt-5 min-w-0 overflow-hidden rounded-xl border border-border bg-[#171512]">
+        <div className="mt-4 min-w-0 overflow-hidden rounded-xl border border-border bg-[#171512]">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 px-3 py-2 sm:px-4">
             <p className="text-[0.68rem] font-medium uppercase tracking-[0.14em] text-white/55">
               cURL · Bash and Git Bash

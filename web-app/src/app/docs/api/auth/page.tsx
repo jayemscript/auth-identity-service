@@ -19,7 +19,7 @@ export default function AuthApiPage() {
       description="Use Auth to sign in, check a token, rotate a refresh token, and end the current session. Every request can be tested directly with cURL or Postman."
       title="Auth API"
     >
-      <div className="space-y-8">
+      <div className="space-y-6">
         <p className="text-sm leading-7 text-muted-foreground">App endpoints require the registered app slug in <code>X-App-Id</code> and an app credential in <code>X-API-Key</code>. Credentials need the scope listed for each operation. The shared <code>API_KEY</code> fallback is also accepted on <code>/v1</code> routes. See the <Link className="underline decoration-primary/50 underline-offset-4 hover:text-foreground" href="/docs/api">API Reference overview</Link> for the common headers and response format.</p>
         <Callout title="Typical sign-in flow">
           <p>Register or seed a user in this app, call login, and save the returned access token, refresh token, and session ID. Send the access token as a Bearer token to list or revoke sessions. When access expires, send the refresh token to refresh and replace both tokens with the returned pair.</p>
@@ -33,7 +33,17 @@ export default function AuthApiPage() {
           title="Sign in"
           summary="Authenticate with an email address or username and password. The optional deviceId is a 22–128 character base64url identifier supplied by the consuming app."
           authorization="App credential with auth:login, or the shared API_KEY fallback."
-          request={'JSON body: { identifier, password, deviceId? }'}
+          request="Send the account identifier and exact password. deviceId is optional."
+          requestExample={`{
+  "identifier": "sam@example.com",
+  "password": "replace-with-password",
+  "deviceId": "device_1234567890abcdef"
+}`}
+          requestFields={[
+            { field: "identifier", example: "sam@example.com", description: "The user's email address or username. The service trims spaces and converts it to lowercase before looking up the account." },
+            { field: "password", example: "replace-with-password", description: "The exact password the user chose. It is checked as supplied and must be at most 128 characters." },
+            { field: "deviceId", example: "device_1234567890abcdef", description: "Optional stable identifier from the consuming app. When supplied, it must contain 22–128 letters, digits, underscores, or hyphens." },
+          ]}
           responseStatus={201}
           response={`{
   "message": "Welcome, sam! You are signed in.",
@@ -49,7 +59,7 @@ export default function AuthApiPage() {
           rateLimit={defaultLimit}
           curl={`curl --request POST 'http://localhost:7000/v1/auth/login' \\
   ${appHeaders} \\
-  --data '{"identifier":"sam@example.com","password":"replace-with-password"}'`}
+  --data '{"identifier":"sam@example.com","password":"replace-with-password","deviceId":"device_1234567890abcdef"}'`}
         />
 
         <ApiEndpoint
@@ -59,7 +69,15 @@ export default function AuthApiPage() {
           title="Verify a token"
           summary="Check the token type and whether its app-bound session is still active. An inactive or app-mismatched token returns active: false with HTTP 201."
           authorization="App credential with tokens:verify, or the shared API_KEY fallback."
-          request={'JSON body: { token, tokenType: "access" | "refresh" }'}
+          request="The token must be issued for the app in X-App-Id. Choose the tokenType that matches the value you are checking."
+          requestExample={`{
+  "token": "replace-with-access-token",
+  "tokenType": "access"
+}`}
+          requestFields={[
+            { field: "token", example: "replace-with-access-token", description: "The signed access or refresh token to check. Replace this sample with the full token string." },
+            { field: "tokenType", example: "access", description: "Use access for an access token or refresh for a refresh token. It must match the token's actual type." },
+          ]}
           responseStatus={201}
           response={`{
   "message": "This token is active.",
@@ -85,7 +103,13 @@ export default function AuthApiPage() {
           title="Refresh a session"
           summary="Rotate a valid refresh token and issue a new access and refresh token for the same session. Replace the saved pair with the response. Reusing an older refresh token can end the session when reuse detection is enabled."
           authorization="App credential with tokens:refresh, or the shared API_KEY fallback."
-          request={'JSON body: { refreshToken }'}
+          request="Use the latest refresh token returned by login or the previous refresh."
+          requestExample={`{
+  "refreshToken": "replace-with-refresh-token"
+}`}
+          requestFields={[
+            { field: "refreshToken", example: "replace-with-refresh-token", description: "The signed refresh token for this app's active session. Replace the sample with the full token string." },
+          ]}
           responseStatus={201}
           response={`{
   "message": "Your session has been refreshed.",
@@ -111,7 +135,7 @@ export default function AuthApiPage() {
           title="Sign out the current session"
           summary="Revoke the active session identified by the access token. After logout, that token cannot access protected session routes."
           authorization="App credential with sessions:revoke:self and a matching Authorization: Bearer access token."
-          request="No request body. Send Authorization: Bearer <access-token>."
+          request="No JSON body. Send Authorization: Bearer <access-token> for the active session you want to end."
           responseStatus={201}
           response={`{
   "message": "You have been signed out.",
@@ -131,7 +155,7 @@ export default function AuthApiPage() {
           title="Get public signing keys"
           summary="Retrieve public JSON Web Keys for verifying signed access tokens. The response is a raw JWKS object, not the standard message/data envelope."
           authorization="Public. No app or user token is required."
-          request="No body or query parameters."
+          request="No JSON body or query parameters. This public endpoint returns the service's current public signing keys."
           responseStatus={200}
           response={`{
   "keys": [

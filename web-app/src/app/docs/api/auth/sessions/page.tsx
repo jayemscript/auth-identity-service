@@ -17,7 +17,7 @@ export default function AuthSessionsApiPage() {
       description="Session endpoints act only on the signed-in user's sessions for the app in X-App-Id. Each request needs the app credential and that app's access token."
       title="Auth Sessions API"
     >
-      <div className="space-y-8">
+      <div className="space-y-6">
         <Callout title="Session token requirement">
           <p>Send <code>Authorization: Bearer access-token</code> together with <code>X-App-Id</code> and <code>X-API-Key</code>. The access token audience must match the app slug, and the service checks that the session, user, and app grant are still active. Refresh tokens cannot access session routes.</p>
         </Callout>

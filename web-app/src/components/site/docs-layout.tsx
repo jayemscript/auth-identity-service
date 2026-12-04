@@ -21,28 +21,28 @@ export function DocsPage({
   children: React.ReactNode;
 }) {
   return (
-    <main className="mx-auto w-full max-w-5xl px-4 pb-20 pt-10 sm:px-6 sm:pt-14 lg:px-8">
-      <nav aria-label="Breadcrumb" className="mb-8 text-xs text-muted-foreground">
+    <main className="mx-auto w-full max-w-7xl px-4 pb-16 pt-8 sm:px-6 sm:pt-10 lg:px-8">
+      <nav aria-label="Breadcrumb" className="mb-5 text-xs text-muted-foreground">
         <Link className="rounded-sm hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" href="/">
           Docs home
         </Link>
         <span aria-hidden="true" className="px-2 text-primary">/</span>
         <span aria-current="page" className="text-foreground">{title}</span>
       </nav>
-      <div className="max-w-3xl border-b border-border pb-8 sm:pb-10">
-        <p className="mb-3 text-xs font-semibold uppercase tracking-[0.18em] text-primary">
+      <div className="max-w-4xl border-b border-border pb-6 sm:pb-7">
+        <p className="mb-2 text-xs font-semibold uppercase tracking-[0.18em] text-primary">
           Auth &amp; Identity / Guide
         </p>
         <h1 className="text-3xl font-semibold tracking-tight text-foreground sm:text-5xl sm:leading-[1.08]">
           {title}
         </h1>
-        <p className="mt-5 max-w-2xl text-base leading-7 text-muted-foreground sm:text-lg sm:leading-8">
+        <p className="mt-4 max-w-3xl text-base leading-7 text-muted-foreground sm:text-lg sm:leading-8">
           {description}
         </p>
       </div>
-      <article className="docs-content mt-8 max-w-3xl sm:mt-10">{children}</article>
-      <nav aria-label="Other guides" className="mt-14 border-t border-border pt-7">
-        <p className="mb-4 text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+      <article className="docs-content mt-6 min-w-0 w-full sm:mt-8">{children}</article>
+      <nav aria-label="Other guides" className="mt-10 border-t border-border pt-6">
+        <p className="mb-3 text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
           More documentation
         </p>
         <div className="grid gap-2 sm:grid-cols-2">
@@ -73,7 +73,7 @@ export function DocSection({
       <h2 className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
         {title}
       </h2>
-      <div className="mt-3 space-y-4 text-sm leading-7 text-muted-foreground sm:text-base">
+      <div className="mt-2 space-y-3 text-sm leading-7 text-muted-foreground sm:text-base">
         {children}
       </div>
     </section>
@@ -88,7 +88,7 @@ export function CodeBlock({
   children: string;
 }) {
   return (
-    <div className="my-5 min-w-0 overflow-hidden rounded-xl border border-border bg-[#171512] shadow-sm">
+    <div className="min-w-0 overflow-hidden rounded-xl border border-border bg-[#171512] shadow-sm">
       <div className="border-b border-white/10 px-4 py-2 text-[0.68rem] font-medium uppercase tracking-[0.14em] text-white/55">
         {label}
       </div>
@@ -111,7 +111,7 @@ export function Callout({
   children: React.ReactNode;
 }) {
   return (
-    <aside className="my-6 rounded-xl border border-primary/30 bg-primary/5 p-4 sm:p-5">
+    <aside className="rounded-xl border border-primary/30 bg-primary/5 p-4 sm:p-5">
       <h3 className="text-sm font-semibold text-foreground">{title}</h3>
       <div className="mt-1 text-sm leading-6 text-muted-foreground">{children}</div>
     </aside>

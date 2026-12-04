@@ -6,6 +6,14 @@ import { Callout, DocsPage } from "@/components/site/docs-layout";
 
 const appHeaders = "--header 'X-App-Id: your-app-slug' --header 'X-API-Key: your-credential-id.your-secret' --header 'Content-Type: application/json'";
 const defaultLimit = "100 per route and client IP each 60 seconds, plus the 600 per-IP service ceiling.";
+const registrationFields = [
+  { field: "name", example: "Sam Example", description: "Required display name. The service trims leading and trailing spaces. It can contain up to 120 characters." },
+  { field: "email", example: "sam@example.com", description: "Required account email. The service trims it and converts it to lowercase before storing it." },
+  { field: "password", example: "replace-with-password", description: "Required password with 8–128 characters. It is passed as supplied, so keep the exact value the user chose." },
+  { field: "username", example: "sam_example", description: "Optional sign-in name. The service trims it, converts it to lowercase, and accepts 3–32 letters, digits, dots, underscores, or hyphens." },
+  { field: "phone", example: "+1-555-0100", description: "Optional phone number. The service trims it and accepts up to 32 characters." },
+  { field: "verifiedEmail", example: "sam@example.com", description: "Optional proof supplied by a backend that already verified ownership. It requires users:verify-email and must match email after normalization. It records proof only for this app's grant." },
+];
 
 export const metadata: Metadata = {
   title: "Identity API",
@@ -18,8 +26,11 @@ export default function IdentityApiPage() {
       description="Identity routes create shared user accounts and grant access to the app named in X-App-Id. Test each request directly with cURL or Postman."
       title="Identity API"
     >
-      <div className="space-y-8">
+      <div className="space-y-6">
         <p className="text-sm leading-7 text-muted-foreground">All operations use <code>X-App-Id</code> and <code>X-API-Key</code>. Each needs the listed credential scope. A user can share an account across apps, while app access and email verification are stored on a separate grant for each app.</p>
+        <Callout title="How registration values are normalized">
+          <p>The service trims the name and phone, trims and lowercases email and username, and trims and lowercases verifiedEmail before checking it against the account email. Passwords are passed as supplied and are not lowercased or trimmed. These changes do not alter the JSON property names.</p>
+        </Callout>
         <Callout title="Registration and sign-in flow">
           <p>Use public registration when the app allows self-registration, or internal registration from a trusted backend credential when the app allows backend-created accounts. If the app requires email verification, first verify ownership through the consuming app and call the email-verification route. Then use the Auth login endpoint. Pass the returned userId to the app-access check when you need to confirm a grant.</p>
           <p className="mt-2">Registration can create an unverified account. When an app requires email verification, sign-in waits until that app's grant has verified proof.</p>
@@ -33,7 +44,15 @@ export default function IdentityApiPage() {
           title="Register through the app"
           summary="Create an account and an active grant for this app. Public registration is allowed when registration.mode is public or any."
           authorization="App credential with users:register, or the shared API_KEY fallback."
-          request={'JSON body: { name, email, password, username?, phone?, verifiedEmail? }. password is 8–128 characters.'}
+          request="JSON body. Add verifiedEmail only when this backend has already confirmed ownership and its credential has the additional scope."
+          requestExample={`{
+  "name": "Sam Example",
+  "email": "sam@example.com",
+  "password": "replace-with-password",
+  "username": "sam_example",
+  "phone": "+1-555-0100"
+}`}
+          requestFields={registrationFields}
           responseStatus={201}
           response={`{
   "message": "Your account was created. You can now sign in to this app.",
@@ -43,7 +62,7 @@ export default function IdentityApiPage() {
           rateLimit={defaultLimit}
           curl={`curl --request POST 'http://localhost:7000/v1/registration/public' \\
   ${appHeaders} \\
-  --data '{"name":"Sam Example","email":"sam@example.com","password":"replace-with-password","username":"sam_example"}'`}
+  --data '{"name":"Sam Example","email":"sam@example.com","password":"replace-with-password","username":"sam_example","phone":"+1-555-0100"}'`}
         />
 
         <ApiEndpoint
@@ -53,7 +72,15 @@ export default function IdentityApiPage() {
           title="Create an account from a trusted backend"
           summary="Create an account and active grant from a consuming app's backend. This route is allowed when registration.mode is any or disabled."
           authorization="App credential with users:create. The shared API_KEY fallback also works."
-          request={'JSON body: { name, email, password, username?, phone?, verifiedEmail? }. password is 8–128 characters.'}
+          request="JSON body. Add verifiedEmail only when this backend has already confirmed ownership and its credential has the additional scope."
+          requestExample={`{
+  "name": "Sam Example",
+  "email": "sam@example.com",
+  "password": "replace-with-password",
+  "username": "sam_example",
+  "phone": "+1-555-0100"
+}`}
+          requestFields={registrationFields}
           responseStatus={201}
           response={`{
   "message": "The account was created successfully.",
@@ -63,7 +90,7 @@ export default function IdentityApiPage() {
           rateLimit={defaultLimit}
           curl={`curl --request POST 'http://localhost:7000/v1/registration/internal' \\
   ${appHeaders} \\
-  --data '{"name":"Sam Example","email":"sam@example.com","password":"replace-with-password"}'`}
+  --data '{"name":"Sam Example","email":"sam@example.com","password":"replace-with-password","username":"sam_example","phone":"+1-555-0100"}'`}
         />
 
         <ApiEndpoint
@@ -73,7 +100,13 @@ export default function IdentityApiPage() {
           title="Confirm email for this app"
           summary="Record proof on this user's active grant for the credential's app. The supplied verifiedEmail must match the account email. Repeated confirmation preserves the original verification time."
           authorization="App credential with users:verify-email, or the shared API_KEY fallback."
-          request={'Path userId. JSON body: { verifiedEmail }.'}
+          request="Path userId is the account's user ID. JSON body:"
+          requestExample={`{
+  "verifiedEmail": "sam@example.com"
+}`}
+          requestFields={[
+            { field: "verifiedEmail", example: "sam@example.com", description: "The verified address for this account. The service trims and lowercases it, then requires it to match the account email." },
+          ]}
           responseStatus={200}
           response={`{
   "message": "The email address was verified for this app.",

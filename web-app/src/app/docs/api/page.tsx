@@ -15,7 +15,7 @@ export default function ApiReferencePage() {
       description="Use the Auth and Identity endpoints directly to inspect requests, responses, and common flows without setting up a consuming backend."
       title="API Reference"
     >
-      <div className="space-y-10">
+      <div className="space-y-6">
         <DocSection title="Choose a module">
           <div className="grid gap-3 sm:grid-cols-2">
             <Link className="rounded-xl border border-border bg-card p-4 transition hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" href="/docs/api/auth">
