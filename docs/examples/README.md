@@ -4,7 +4,7 @@ Bootstrap is split into three commands so apps, app policies, and users can be m
 
 1. Copy `.env.example` to `.env`, set the database connection, and generate the required service secrets.
 2. Set `BETTER_AUTH_URL` to the service URL.
-3. Set a generated password in the environment variable named by `passwordSecret` in the user seed. The sample uses `BOOTSTRAP_USERS_PASSWORD`. Do not add passwords to JSON files.
+3. Put a generated password in each user’s `password` field. Keep real passwords in a private local seed file and out of version control.
 4. Apply migrations to a fresh database.
 5. Run the commands from the repository root:
 
@@ -18,7 +18,9 @@ make bootstrap_users SEED_FILE=docs/examples/bootstrap.users.example.json
 
 `bootstrap_apps_policies` accepts `{ "app_name", "app_slug", "policy" }` entries. Each app name and slug must identify the same registered app. `policy` is an array of `{ "key", "value" }` records. It inserts new policy keys, accepts identical reruns, and rejects conflicting values.
 
-`bootstrap_users` accepts `{ "name", "email", "username", "passwordSecret", "appsSlugs" }` entries. It resolves the password from the named environment variable, creates the Better Auth user and password credential, and grants access only to the listed registered apps. An empty `appsSlugs` array is valid. Reruns recognize the same seeded identity and add missing grants without resetting passwords or restoring revoked grants.
+`bootstrap_users` accepts `{ "name", "email", "username", "password", "appsSlugs" }` entries. It creates the Better Auth user and password credential, and grants access only to the listed registered apps. Passwords must be at least eight characters. An empty `appsSlugs` array is valid. Reruns recognize the same seeded identity and add missing grants without resetting passwords or restoring revoked grants.
+
+Existing seeds may keep the `passwordSecret` field temporarily; its value is treated as the literal password and is never looked up as an environment variable. Use `password` in new seed files.
 
 App policy examples use `public` for self-registration, `any` for self-registration and credential-authorized backend account creation, and `disabled` to block self-registration while allowing backend account creation and seed creation. New apps have registration disabled until configured. `account.approval=email_verification` keeps an unverified user's access pending for that app. The consuming backend confirms ownership with the scoped email-verification route before sign-in.
 

@@ -27,7 +27,7 @@ make bootstrap_users SEED_FILE=docs/examples/bootstrap.users.example.json
 make dev
 ```
 
-App bootstrap prints each app slug and its one-time starter credential. Save each `id.secret` value in the consuming backend’s secret store. The apps and policy commands are safe to rerun with identical data. User bootstrap uses the environment variable named by each `passwordSecret`; the sample seed uses `BOOTSTRAP_USERS_PASSWORD`, which you set locally before running it. See [the bootstrap examples](docs/examples/README.md) for field details and behavior.
+App bootstrap prints each app slug and its one-time starter credential. Save each `id.secret` value in the consuming backend’s secret store. The apps and policy commands are safe to rerun with identical data. User bootstrap reads each password directly from that user’s `password` field in the seed file. Keep real passwords in a private local seed file and out of version control. See [the bootstrap examples](docs/examples/README.md) for field details and behavior.
 
 Policies are app-owned. New apps default to `registration.mode=disabled` and `account.approval=auto_approve`. Add policy entries with `bootstrap_apps_policies` to enable the registration behavior each app needs.
 

@@ -37,7 +37,8 @@ interface UserSeed {
   name: string;
   email: string;
   username: string;
-  passwordSecret: string;
+  password?: string;
+  passwordSecret?: string; // Legacy seed key, treated as the literal password.
   appsSlugs: string[];
 }
 
@@ -197,7 +198,9 @@ function validateUserSeed(seed: UserSeed) {
   const name = requireString(seed.name, 'name');
   const email = requireString(seed.email, 'email').toLowerCase();
   const username = requireString(seed.username, 'username').toLowerCase();
-  const passwordSecret = requireString(seed.passwordSecret, 'passwordSecret');
+  if (seed.password !== undefined && seed.passwordSecret !== undefined)
+    throw new Error(`User ${email} must provide only one password field`);
+  const password = seed.password ?? seed.passwordSecret;
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
     throw new Error(`Invalid email address ${email}`);
   if (!/^[a-z0-9][a-z0-9_.-]{2,31}$/.test(username))
@@ -209,16 +212,14 @@ function validateUserSeed(seed: UserSeed) {
   );
   if (new Set(appsSlugs).size !== appsSlugs.length)
     throw new Error(`App slugs for user ${email} must be unique`);
-  const password = process.env[passwordSecret];
   if (
-    !password ||
+    typeof password !== 'string' ||
     password.length < 8 ||
-    password.toLowerCase().startsWith('replace_with')
+    password.trim().length === 0 ||
+    password.trim().toLowerCase().startsWith('replace_with')
   )
-    throw new Error(
-      `${passwordSecret} must be set to a generated password of at least 8 characters`,
-    );
-  return { name, email, username, passwordSecret, password, appsSlugs };
+    throw new Error(`User ${email} requires a generated password of at least 8 characters`);
+  return { name, email, username, password, appsSlugs };
 }
 
 async function bootstrapUsers(path: string | undefined): Promise<void> {

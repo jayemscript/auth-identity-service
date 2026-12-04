@@ -4,7 +4,7 @@
 
 Bootstrap is three independent, transactional commands. `bootstrap_apps` registers app names, client types, and unique slugs, then issues each app a starter credential and prints its one-time secret after commit. `bootstrap_apps_policies` adds catalog-validated policy entries to existing apps. `bootstrap_users` creates Better Auth user and credential records, then grants each user access only to the listed registered apps. Each command accepts its own JSON array through `SEED_FILE`.
 
-App and policy seed reruns accept unchanged values. Conflicting app identity or policy values fail the batch. User bootstrap resolves passwords from environment variables named by `passwordSecret`. A repeated user seed recognizes the existing identity, preserves its password, and inserts any missing grants without reviving revoked grants. Keep secrets out of JSON seed files and bootstrap output.
+App and policy seed reruns accept unchanged values. Conflicting app identity or policy values fail the batch. User bootstrap reads each password directly from its seed entry. A repeated user seed recognizes the existing identity, preserves its password, and inserts any missing grants without reviving revoked grants. Keep real passwords in private local seed files and out of version control.
 
 ## Configuration
 

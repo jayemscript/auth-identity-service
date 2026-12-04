@@ -45,4 +45,4 @@ Thumbs.db
 mongo_data/
 redis_data/
 
-boostrap/
+bootstrap/
