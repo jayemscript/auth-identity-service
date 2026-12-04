@@ -8,7 +8,8 @@ export class LoginAttemptsService {
   async isLocked(manager: QueryManager, applicationId: string, identifierHash: string): Promise<boolean> {
     const [row] = await manager.query(
       `SELECT 1 FROM security.account_lockouts
-       WHERE application_id = $1 AND subject_hash = decode($2, 'hex') AND locked_until > now()
+       WHERE application_id = $1 AND subject_hash = decode($2, 'hex')
+         AND deleted_at IS NULL AND locked_until > now()
        LIMIT 1`,
       [applicationId, identifierHash],
     );
@@ -32,12 +33,15 @@ export class LoginAttemptsService {
     const [count] = await manager.query(
       `SELECT count(*)::int AS count FROM security.login_attempts
        WHERE application_id = $1 AND subject_hash = decode($2, 'hex')
+         AND deleted_at IS NULL
          AND succeeded = false AND attempted_at >= now() - interval '15 minutes'
          AND attempted_at > GREATEST(
            COALESCE((SELECT max(success.attempted_at) FROM security.login_attempts success
-             WHERE success.application_id = $1 AND success.subject_hash = decode($2, 'hex') AND success.succeeded), '-infinity'),
+             WHERE success.application_id = $1 AND success.subject_hash = decode($2, 'hex')
+               AND success.deleted_at IS NULL AND success.succeeded), '-infinity'),
            COALESCE((SELECT max(lockout.created_at) FROM security.account_lockouts lockout
-             WHERE lockout.application_id = $1 AND lockout.subject_hash = decode($2, 'hex')), '-infinity')
+             WHERE lockout.application_id = $1 AND lockout.subject_hash = decode($2, 'hex')
+               AND lockout.deleted_at IS NULL), '-infinity')
          )`,
       [input.applicationId, input.identifierHash],
     );

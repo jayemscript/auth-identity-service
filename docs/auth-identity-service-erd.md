@@ -1,4 +1,6 @@
-# Identity Service: Database Design
+# Identity Service: Historical Database Design Draft
+
+> This ERD predates the current implementation and does not describe the current schema. Its SuperAdmin, project-wide settings, admin API, RBAC, messaging, email delivery, and several planned modules are not part of the current service. Consuming apps handle their own email delivery. See the repository README and `docs/plans/` for the current app-owned policy, scoped credential, and bootstrap design.
 
 Template identity and authentication microservice. One deployment and one database per project (for example `pure_meals_auth`, `fera_auth`). Headless: each project builds its own login UI and talks to the service over HTTP.
 

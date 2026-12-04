@@ -1,10 +1,12 @@
 # Registration
 
-Both endpoints create an identity and grant access to the app identified by `X-App-Id`. Registration mode resolves from the app override, then deployment settings, then the policy catalog default. `public` permits self-service registration, `operator_only` permits authorized operator creation, `hybrid` permits both, `invite_only` blocks both endpoints until invitation redemption is implemented, and `disabled` blocks registration.
+`POST {{baseUrl}}/v1/registration` creates an identity and an active grant for the app identified by `X-App-Id`. The app credential must include either `users:register` or `users:create`. The shared `API_KEY` fallback is also accepted.
 
-## Public registration
+`account.approval` is app-scoped and controls sign-in after registration. `auto_approve` permits login without email proof. `email_verification` allows account creation but blocks login in that app until its grant is verified. A consuming backend verifies ownership and submits confirmation with a credential scoped for `users:verify-email`.
 
-`POST {{baseUrl}}/v1/registration/public`
+## Create an account
+
+`POST {{baseUrl}}/v1/registration`
 
 Headers: `X-API-Key: {{apiKey}}`, `X-App-Id: {{appSlug}}`, `Content-Type: application/json`.
 
@@ -18,23 +20,37 @@ Headers: `X-API-Key: {{apiKey}}`, `X-App-Id: {{appSlug}}`, `Content-Type: applic
 }
 ```
 
-`username`, `phone`, and `verifiedEmail` are optional; password length is 8–128 characters. When the effective account approval policy requires email verification, both registration routes require `verifiedEmail` to match the normalized email. Send it only after your backend has verified ownership.
+`username`, `phone`, and `verifiedEmail` are optional; password length is 8–128 characters. Registration succeeds without email proof and creates an unverified user grant. If the backend has already verified the address and includes `verifiedEmail`, its credential also needs `users:verify-email`; the normalized address must match the submitted email. Otherwise confirm verification after registration using the route below. A proof supplied for one app does not verify the user’s grants in other apps.
 
-App-scoped registration IP and email-domain rules are checked before an account is created. A denied network returns `403 Forbidden` with code `IP_RULE_DENIED`. A denied email domain returns `403 Forbidden` with code `EMAIL_DOMAIN_RULE_DENIED`. A deny rule takes precedence over an allow rule. If an app has active allow rules, a request must match one.
+App-scoped registration IP and email-domain rules are checked before an account is created. A denied network returns `403 Forbidden` with code `IP_RULE_DENIED`. A denied email domain returns `403 Forbidden` with code `EMAIL_DOMAIN_RULE_DENIED`.
 
 Example response:
 
 ```json
 {
-  "message": "Your account was created. You can now sign in to this app.",
+  "message": "Your account was created.",
   "data": { "userId": "f3e9c2f0-7f6d-4db5-ae3d-31ce9bd83b5a" }
 }
 ```
 
-## Internal registration
+For apps using `email_verification`, sign-in remains blocked until that app’s grant is confirmed, even though registration succeeded.
 
-`POST {{baseUrl}}/v1/registration/internal`
+If the backend has already verified the address, it may include `verifiedEmail`. Its credential must also include `users:verify-email`, and the normalized address must match the submitted email. Otherwise confirm verification after registration using the route below. A proof supplied for one app does not verify the user’s grants in other apps.
 
-Use the same JSON body as public registration. Set `Authorization: Bearer {{accessToken}}` for an actor in the same app; the actor must have `canCreateUsers` enabled in their user config. The token’s app must match `X-App-Id`, so a SuperAdmin token issued for `internal-admin` cannot be sent with another app’s slug; sign in to the target app with an authorized operator account instead. A mismatch returns `403 Forbidden` with code `TOKEN_APP_MISMATCH`.
+App-scoped registration IP and email-domain rules are checked before an account is created. A denied network or email domain returns `403 Forbidden` with the matching rule code.
 
-The same app-scoped IP and email-domain checks apply to internal registration. Rule management is restricted to developers and is not an API endpoint for consuming apps.
+## Confirm email ownership
+
+`PUT {{baseUrl}}/v1/registration/{{userId}}/email-verification`
+
+Headers: `X-API-Key: {{apiKey}}`, `X-App-Id: {{appSlug}}`, `Content-Type: application/json`.
+
+The credential must include `users:verify-email`. The backend sends the account email after verifying ownership:
+
+```json
+{
+  "verifiedEmail": "alex@example.com"
+}
+```
+
+The normalized email must match the user and the user must have an active grant in this app. Repeating the confirmation is safe and keeps the original verification timestamp. Confirmation in another app does not unlock this app’s grant.

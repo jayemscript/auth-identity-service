@@ -17,10 +17,10 @@ export class HealthController {
   async execute() {
     try {
       await this.dataSource.query('SELECT 1');
-      const [bootstrapRun] = await this.dataSource.query(
-        'SELECT 1 FROM system.bootstrap_runs LIMIT 1',
+      const [application] = await this.dataSource.query(
+        `SELECT 1 FROM apps.applications WHERE status = 'active' LIMIT 1`,
       );
-      if (!bootstrapRun) throw new Error('Bootstrap has not completed');
+      if (!application) throw new Error('No active applications are registered');
       return successResponse('The service is ready.', { status: 'ready' });
     } catch {
       throw new ServiceUnavailableException(

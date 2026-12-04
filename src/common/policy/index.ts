@@ -1,4 +1,4 @@
-export type RegistrationMode = 'public' | 'operator_only' | 'disabled';
+export type RegistrationMode = 'public' | 'any' | 'disabled';
 
 export interface EffectiveSessionPolicy {
   registrationMode: RegistrationMode;
@@ -8,24 +8,18 @@ export interface EffectiveSessionPolicy {
 
 export function resolveSessionPolicy(input: {
   app?: Partial<EffectiveSessionPolicy>;
-  project?: Partial<EffectiveSessionPolicy>;
   accessLifetimeSeconds: number;
   hardLifetimeSeconds: number;
   userSessionLimit?: number | null;
 }): EffectiveSessionPolicy {
   const result: EffectiveSessionPolicy = {
     registrationMode:
-      input.app?.registrationMode ??
-      input.project?.registrationMode ??
-      'public',
+      input.app?.registrationMode ?? 'disabled',
     idleTimeoutSeconds:
-      input.app?.idleTimeoutSeconds ??
-      input.project?.idleTimeoutSeconds ??
-      604800,
+      input.app?.idleTimeoutSeconds ?? 604800,
     maxConcurrentSessions:
       input.userSessionLimit ??
       input.app?.maxConcurrentSessions ??
-      input.project?.maxConcurrentSessions ??
       3,
   };
   if (

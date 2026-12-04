@@ -32,7 +32,8 @@ describe('LoginService', () => {
     } as never);
     dataSource.query.mockImplementation((sql: string) => Promise.resolve(
       sql.includes('apps.applications') ? [{ id: 'app-1' }] :
-      sql.includes('system.settings') ? [] : [{ id: 'session-1' }],
+      sql.includes('identity.users') ? [{ id: 'user-1' }] :
+      sql.includes('auth.sessions') ? [{ id: 'session-1' }] : [],
     ));
     (auth.api as unknown as { signJWT: jest.Mock }).signJWT.mockResolvedValue({
       token: 'access-token',
@@ -40,8 +41,11 @@ describe('LoginService', () => {
     tx.query.mockImplementation((sql: string) => Promise.resolve(
       sql.includes('FROM apps.application_policy_entries') ? [{ key: 'session.idle_timeout_minutes', value: 10080 }, { key: 'session.max_concurrent', value: 3 }] :
       sql.includes('FROM apps.applications') ? [{ id: 'app-1' }] :
-      sql.includes('user_application_access') ? [{ id: 'grant-1' }] :
-      sql.includes('user_configs') ? [{ status: 'active', is_banned: false, session_limit_override: null }] :
+      sql.includes('FROM identity.users') ? [{ id: 'user-1' }] :
+      sql.includes('UPDATE identity.users') ? [{ id: 'user-1' }] :
+      sql.includes('FROM identity.user_configs') ? [{ status: 'active', is_banned: false, session_limit_override: null, email_verified_at: null }] :
+      sql.includes('FROM identity.user_application_access') ? [{ id: 'grant-1' }] :
+      sql.includes('UPDATE auth.sessions') && sql.includes('RETURNING id') ? [{ id: 'session-1' }] :
       sql.includes('count(*)') ? [{ count: 0 }] : [],
     ));
     jwt.signAsync.mockResolvedValueOnce('refresh-token');
@@ -98,14 +102,15 @@ describe('LoginService', () => {
     });
   });
 
-  it('removes the newly created framework session when the app limit is reached', async () => {
+  it('archives the newly created framework session when the app limit is reached', async () => {
     policy['session.max_concurrent'] = 1;
     tx.query.mockReset();
     tx.query.mockImplementation((sql: string) => Promise.resolve(
       sql.includes('FROM apps.application_policy_entries') ? [{ key: 'session.idle_timeout_minutes', value: 10080 }, { key: 'session.max_concurrent', value: 1 }] :
       sql.includes('FROM apps.applications') ? [{ id: 'app-1' }] :
-      sql.includes('user_application_access') ? [{ id: 'grant-1' }] :
-      sql.includes('user_configs') ? [{ status: 'active', is_banned: false, session_limit_override: null }] :
+      sql.includes('FROM identity.users') ? [{ id: 'user-1' }] :
+      sql.includes('FROM identity.user_configs') ? [{ status: 'active', is_banned: false, session_limit_override: null, email_verified_at: null }] :
+      sql.includes('FROM identity.user_application_access') ? [{ id: 'grant-1' }] :
       sql.includes('count(*)') ? [{ count: 1 }] : [],
     ));
     let thrown: unknown;
@@ -125,9 +130,10 @@ describe('LoginService', () => {
         'You have reached the maximum number of active sessions for this app. End another session before signing in again.',
     });
     expect(dataSource.query).toHaveBeenCalledWith(
-      'DELETE FROM auth.sessions WHERE id = $1',
+      expect.stringContaining('UPDATE auth.sessions'),
       ['session-1'],
     );
+    expect(dataSource.query.mock.calls.at(-1)?.[0]).toContain('SET deleted_at = now()');
   });
 
   it.each([
@@ -139,8 +145,11 @@ describe('LoginService', () => {
     tx.query.mockImplementation((sql: string) => Promise.resolve(
       sql.includes('FROM apps.application_policy_entries') ? [] :
       sql.includes('FROM apps.applications') ? [{ id: 'app-1' }] :
-      sql.includes('user_application_access') ? [{ id: 'grant-1' }] :
-      sql.includes('user_configs') ? [{ status: 'active', is_banned: false, session_limit_override: null }] :
+      sql.includes('FROM identity.users') ? [{ id: 'user-1' }] :
+      sql.includes('UPDATE identity.users') ? [{ id: 'user-1' }] :
+      sql.includes('FROM identity.user_configs') ? [{ status: 'active', is_banned: false, session_limit_override: null, email_verified_at: null }] :
+      sql.includes('FROM identity.user_application_access') ? [{ id: 'grant-1' }] :
+      sql.includes('UPDATE auth.sessions') && sql.includes('RETURNING id') ? [{ id: 'session-1' }] :
       sql.includes('count(*)') ? [{ count: 1 }] :
       sql.includes('SELECT id FROM auth.sessions') ? [{ id: 'old-session' }] : [],
     ));
@@ -164,6 +173,7 @@ describe('LoginService', () => {
     tx.query.mockImplementation((sql: string) => Promise.resolve(
       sql.includes('FROM apps.application_policy_entries') ? [{ key: 'session.idle_timeout_minutes', value: 10080 }] :
       sql.includes('FROM apps.applications') ? [{ id: 'app-1' }] :
+      sql.includes('FROM identity.users') ? [{ id: 'user-1' }] :
       [],
     ));
 
@@ -185,8 +195,9 @@ describe('LoginService', () => {
         "This account isn't registered for this app. Please register through the app or contact its administrator for access.",
     });
     expect(dataSource.query).toHaveBeenCalledWith(
-      'DELETE FROM auth.sessions WHERE id = $1',
+      expect.stringContaining('UPDATE auth.sessions'),
       ['session-1'],
     );
+    expect(dataSource.query.mock.calls.at(-1)?.[0]).toContain('SET deleted_at = now()');
   });
 });

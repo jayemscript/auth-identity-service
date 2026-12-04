@@ -46,7 +46,7 @@ describe('domain events and webhook outbox', () => {
     const user = withVerifiedEmail(uniqueUser('outbox'));
     trackUserEmail(user.email);
     const registration = await api()
-      .post('/v1/registration/public')
+      .post('/v1/registration')
       .set(appHeaders(config.eventAppSlug))
       .send(user)
       .expect(201);
@@ -134,7 +134,7 @@ describe('domain events and webhook outbox', () => {
     const otherAppUser = withVerifiedEmail(uniqueUser('outbox-isolation'));
     trackUserEmail(otherAppUser.email);
     const otherRegistration = await api()
-      .post('/v1/registration/public')
+      .post('/v1/registration')
       .set(appHeaders(config.securityAppSlug))
       .send(otherAppUser)
       .expect(201);

@@ -25,7 +25,12 @@ export class RevokeSessionsService {
       const sessions = await tx.query(
         `WITH revoked AS (
           UPDATE auth.sessions SET revoked_at = now(), updated_at = now()
-          WHERE application_id = $1 AND user_id = $2 AND revoked_at IS NULL
+          WHERE application_id = $1 AND user_id = $2
+            AND deleted_at IS NULL AND revoked_at IS NULL
+            AND EXISTS (
+              SELECT 1 FROM identity.users u
+              WHERE u.id = $2 AND u.deleted_at IS NULL
+            )
             AND ($3::text IS NULL OR id = $3)
           RETURNING id
         ) SELECT id FROM revoked`,

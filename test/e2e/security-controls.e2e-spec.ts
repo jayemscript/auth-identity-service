@@ -38,7 +38,7 @@ describe('security rules and login lockouts', () => {
       return app.rows[0].id;
     });
     const response = await api()
-      .post('/v1/registration/public')
+      .post('/v1/registration')
       .set(appHeaders(config.securityAppSlug))
       .send(user)
       .expect(403);
@@ -48,7 +48,7 @@ describe('security rules and login lockouts', () => {
       await client.query('DELETE FROM security.ip_rules WHERE application_id = $1', [appId]);
     });
     const domainResponse = await api()
-      .post('/v1/registration/public')
+      .post('/v1/registration')
       .set(appHeaders(config.securityAppSlug))
       .send(user)
       .expect(403);
@@ -62,7 +62,7 @@ describe('security rules and login lockouts', () => {
   it('blocks login from a denied network while allowing the same user through another app', async () => {
     const user = withVerifiedEmail(uniqueUser('login-ip'));
     trackUserEmail(user.email);
-    await api().post('/v1/registration/public').set(appHeaders(config.publicAppSlug)).send(user).expect(201);
+    await api().post('/v1/registration').set(appHeaders(config.publicAppSlug)).send(user).expect(201);
     const app = await withDatabase(async (client) => {
       const result = await client.query<{ id: string }>('SELECT id FROM apps.applications WHERE slug = $1', [config.securityAppSlug]);
       await client.query(
@@ -89,7 +89,7 @@ describe('security rules and login lockouts', () => {
   it('locks invalid-password attempts by account across email and username identifiers', async () => {
     const user = withVerifiedEmail(uniqueUser('lockout'));
     trackUserEmail(user.email);
-    await api().post('/v1/registration/public').set(appHeaders(config.lockoutAppSlug)).send(user).expect(201);
+    await api().post('/v1/registration').set(appHeaders(config.lockoutAppSlug)).send(user).expect(201);
 
     for (const identifier of [user.email, user.username, user.email]) {
       await api()
@@ -108,12 +108,13 @@ describe('security rules and login lockouts', () => {
     await withDatabase(async (client) => {
       await client.query(
         `INSERT INTO identity.user_application_access
-           (id, user_id, application_id, status, grant_source)
-         SELECT gen_random_uuid(), u.id, a.id, 'active', 'operator'
+           (id, user_id, application_id, status, grant_source, email_verified_at)
+         SELECT gen_random_uuid(), u.id, a.id, 'active', 'registration', now()
          FROM identity.users u CROSS JOIN apps.applications a
          WHERE u.email = $1 AND a.slug = $2
          ON CONFLICT (user_id, application_id) DO UPDATE
-           SET status = 'active', revoked_at = NULL`,
+           SET status = 'active', revoked_at = NULL,
+               email_verified_at = COALESCE(user_application_access.email_verified_at, EXCLUDED.email_verified_at)`,
         [user.email, config.publicAppSlug],
       );
     });
@@ -137,7 +138,7 @@ describe('security rules and login lockouts', () => {
   it('does not immediately relock from failures recorded before the expired lock', async () => {
     const user = withVerifiedEmail(uniqueUser('lockout-expiry'));
     trackUserEmail(user.email);
-    await api().post('/v1/registration/public').set(appHeaders(config.lockoutAppSlug)).send(user).expect(201);
+    await api().post('/v1/registration').set(appHeaders(config.lockoutAppSlug)).send(user).expect(201);
     for (let i = 0; i < 3; i++)
       await api().post('/v1/auth/login').set(appHeaders(config.lockoutAppSlug)).send({ identifier: user.email, password: 'incorrect-password' }).expect(401);
     await withDatabase(async (client) => {

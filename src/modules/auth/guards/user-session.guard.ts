@@ -56,13 +56,17 @@ export class UserSessionGuard implements CanActivate {
         message: `This access token was issued for a different app. Use an access token issued for "${appSlug}".`,
       });
 
-    let session: { user_id: string; slug: string; application_id: string; ip_address: string | null } | undefined;
+    let session: { user_id: string; slug: string; application_id: string; ip_address: string | null; email_verified_at: Date | null } | undefined;
     try {
       [session] = await this.dataSource.query(
-        `SELECT s.user_id AS user_id, s.application_id, s.ip_address, a.slug FROM auth.sessions s JOIN apps.applications a ON a.id = s.application_id
+        `SELECT s.user_id AS user_id, s.application_id, s.ip_address, a.slug, g.email_verified_at
+         FROM auth.sessions s
+         JOIN identity.users u ON u.id = s.user_id AND u.deleted_at IS NULL
+         JOIN apps.applications a ON a.id = s.application_id
          JOIN identity.user_configs c ON c.user_id = s.user_id
          JOIN identity.user_application_access g ON g.user_id = s.user_id AND g.application_id = a.id
-         WHERE s.id = $1 AND s.user_id = $2 AND s.revoked_at IS NULL AND s.expires_at > now()
+         WHERE s.id = $1 AND s.user_id = $2 AND s.deleted_at IS NULL
+         AND s.revoked_at IS NULL AND s.expires_at > now()
          AND s.hard_expires_at > now() AND a.status = 'active'
          AND c.status = 'active' AND (NOT c.is_banned OR c.ban_expires_at <= now())
          AND g.status = 'active'`,
@@ -78,8 +82,13 @@ export class UserSessionGuard implements CanActivate {
         'Your session has ended or is no longer active. Please sign in again.',
       );
 
+    const policy = await this.policyResolver.execute(this.dataSource.manager, session.application_id);
+    if (
+      policy['account.approval'] === 'email_verification' &&
+      !session.email_verified_at
+    )
+      throw new UnauthorizedException('Verify your email address before using this app.');
     const binding = await this.dataSource.transaction(async (tx) => {
-      const policy = await this.policyResolver.execute(tx, session!.application_id);
       return this.ipBinding.enforce(tx, {
         sessionId: claims.sid,
         userId: claims.sub,

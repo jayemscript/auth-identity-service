@@ -20,13 +20,17 @@ dev:
 prod:
 	pnpm build && pnpm start
 
-bootstrap:
-	pnpm exec ts-node -r tsconfig-paths/register src/modules/system/commands/bootstrap.ts $(SEED_FILE)
-# make bootstrap SEED_FILE=docs/examples/bootstrap.seed.example.json
-# Apply deployment-wide policy settings after migrations and bootstrap.
-# Example: make project-settings SETTINGS_FILE=docs/examples/project-settings.example.json
-project-settings:
-	pnpm exec ts-node -r tsconfig-paths/register src/modules/system/commands/project-settings.ts $(SETTINGS_FILE)
+bootstrap_apps:
+	pnpm exec ts-node -r tsconfig-paths/register src/modules/system/commands/bootstrap.ts apps $(SEED_FILE)
+# Example: make bootstrap_apps SEED_FILE=docs/examples/bootstrap.apps.example.json
+
+bootstrap_apps_policies:
+	pnpm exec ts-node -r tsconfig-paths/register src/modules/system/commands/bootstrap.ts policies $(SEED_FILE)
+# Example: make bootstrap_apps_policies SEED_FILE=docs/examples/bootstrap.apps-policies.example.json
+
+bootstrap_users:
+	pnpm exec ts-node -r tsconfig-paths/register src/modules/system/commands/bootstrap.ts users $(SEED_FILE)
+# Example: make bootstrap_users SEED_FILE=docs/examples/bootstrap.users.example.json
 
 # Apply developer-managed, app-scoped IP and email-domain rules after migrations and bootstrap.
 # Example: make security-rules RULES_FILE=docs/examples/security-rules.example.json

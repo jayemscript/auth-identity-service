@@ -9,9 +9,6 @@ import { ListSessionsService } from './services/list-sessions.service';
 import { RevokeSessionsService } from './services/revoke-sessions.service';
 import { UserSessionGuard } from './guards/user-session.guard';
 import { SessionsController } from './controllers/sessions.controller';
-import { AdminSessionsController } from './controllers/admin-sessions.controller';
-import { AdminSessionsService } from './services/admin-sessions.service';
-import { SuperAdminGuard } from './guards/superadmin.guard';
 import { JwksController } from './controllers/jwks.controller';
 import { SessionIpBindingService } from './services/session-ip-binding.service';
 import { PolicyModule } from '../policies';
@@ -20,7 +17,7 @@ import { EventsModule } from '../events/events.module';
 
 @Module({
   imports: [JwtModule.register({}), PolicyModule, SecurityModule, EventsModule],
-  controllers: [AuthController, SessionsController, AdminSessionsController, JwksController],
+  controllers: [AuthController, SessionsController, JwksController],
   providers: [
     ApiKeyGuard,
     LoginService,
@@ -29,8 +26,6 @@ import { EventsModule } from '../events/events.module';
     ListSessionsService,
     RevokeSessionsService,
     UserSessionGuard,
-    SuperAdminGuard,
-    AdminSessionsService,
     SessionIpBindingService,
   ],
   exports: [SessionIpBindingService],

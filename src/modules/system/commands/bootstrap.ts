@@ -1,28 +1,45 @@
 import 'dotenv/config';
+import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { AppDataSource } from '../../../database/data-source';
 import { auth } from '../../../auth/better-auth';
-import { randomUUID } from 'node:crypto';
 import { withBetterAuthTransaction } from '../../../common/database';
-import { findApplicationPolicy } from '../../apps/repositories/application-policy.repository';
+import { issueApplicationCredential } from './application-credential';
 
-interface SeedInput {
-  runKey: string;
-  settings?: Record<string, unknown>;
-  apps: Array<{
-    slug: string;
-    name: string;
-    clientType: string;
-    policy?: Record<string, unknown>;
-  }>;
-  users?: Array<{
-    email: string;
-    name: string;
-    username?: string;
-    passwordSecret: string;
-    appSlugs: string[];
-    canCreateUsers?: boolean;
-  }>;
+const STARTER_SCOPES = [
+  'auth:login',
+  'tokens:verify',
+  'tokens:refresh',
+  'sessions:read:self',
+  'sessions:revoke:self',
+  'app-access:check',
+  'users:register',
+];
+
+interface AppSeed {
+  name: string;
+  clientType: string;
+  slug: string;
+}
+
+interface PolicyEntry {
+  key: string;
+  value: unknown;
+}
+
+interface AppPolicySeed {
+  app_name: string;
+  app_slug: string;
+  policy: PolicyEntry[];
+}
+
+interface UserSeed {
+  name: string;
+  email: string;
+  username: string;
+  password?: string;
+  passwordSecret?: string; // Legacy seed key, treated as the literal password.
+  appsSlugs: string[];
 }
 
 function stableJson(value: unknown): string {
@@ -38,217 +55,275 @@ function stableJson(value: unknown): string {
   return JSON.stringify(value) ?? 'null';
 }
 
-async function main(): Promise<void> {
-  const path = process.argv[2];
-  if (!path) throw new Error('Usage: make bootstrap SEED_FILE=path');
-  const seed = JSON.parse(await readFile(path, 'utf8')) as SeedInput;
-  if (!seed.runKey || !seed.apps?.length)
-    throw new Error('Seed requires runKey and apps');
-  const adminEmail = process.env.SUPERADMINEMAIL?.trim().toLowerCase();
-  const adminPassword = process.env.SUPERADMINPASSWORD;
-  if (!adminEmail)
-    throw new Error('Set SUPERADMINEMAIL in the repository-root .env file');
-  if (!adminPassword)
-    throw new Error('Set SUPERADMINPASSWORD in the repository-root .env file');
-  if (
-    adminPassword === 'change_this' ||
-    adminPassword.toLowerCase().startsWith('replace_with') ||
-    adminPassword.length < 8
-  )
-    throw new Error(
-      'SUPERADMINPASSWORD must be generated, at least 8 characters, and not a placeholder',
-    );
-  const normalizedSlugs = seed.apps.map((app) => app.slug.trim().toLowerCase());
-  if (new Set(normalizedSlugs).size !== normalizedSlugs.length)
-    throw new Error('App slugs must be unique');
-  for (const app of seed.apps) {
-    if (!/^[a-z0-9][a-z0-9._-]{1,62}$/.test(app.slug.trim().toLowerCase()))
-      throw new Error(`Invalid app slug ${app.slug}`);
-    if (!app.name.trim() || !app.clientType.trim())
-      throw new Error(`App ${app.slug} requires a name and clientType`);
-  }
-  const adminAppSlug = normalizedSlugs[0];
-  const people: Array<{
-    email: string;
-    name: string;
-    password: string;
-    username?: string;
-    appSlugs: string[];
-    superAdmin: boolean;
-    canCreateUsers: boolean;
-  }> = [
-    {
-      email: adminEmail,
-      name: 'SuperAdmin',
-      password: adminPassword,
-      appSlugs: [adminAppSlug],
-      superAdmin: true,
-      canCreateUsers: true,
-    },
-    ...(seed.users ?? []).map((user) => {
-      const password = process.env[user.passwordSecret];
-      if (!password || user.passwordSecret === 'SUPERADMINPASSWORD')
-        throw new Error(`Missing user password secret ${user.passwordSecret}`);
-      if (
-        password.length < 8 ||
-        password.toLowerCase().startsWith('replace_with')
-      )
-        throw new Error(
-          `${user.passwordSecret} must be generated and at least 8 characters`,
-        );
-      return {
-        email: user.email.trim().toLowerCase(),
-        name: user.name,
-        username: user.username?.trim().toLowerCase(),
-        password,
-        appSlugs: user.appSlugs,
-        superAdmin: false,
-        canCreateUsers: Boolean(user.canCreateUsers),
-      };
-    }),
-  ];
-  const identifiers = people.flatMap((person) => [
-    person.email,
-    ...(person.username ? [person.username] : []),
-  ]);
-  if (new Set(identifiers).size !== identifiers.length)
-    throw new Error('Seed email addresses and usernames must be unique');
-  const seededAppSlugs = new Set(normalizedSlugs);
-  for (const person of people)
-    for (const slug of person.appSlugs) {
-      if (!seededAppSlugs.has(slug.trim().toLowerCase()))
-        throw new Error(`Unknown app slug ${slug}`);
-    }
+async function readSeed<T>(path: string | undefined, usage: string): Promise<T[]> {
+  if (!path) throw new Error(`Usage: make ${usage} SEED_FILE=path`);
+  const parsed: unknown = JSON.parse(await readFile(path, 'utf8'));
+  if (!Array.isArray(parsed)) throw new Error('Seed file must contain a JSON array');
+  return parsed as T[];
+}
+
+function requireString(value: unknown, field: string): string {
+  if (typeof value !== 'string' || !value.trim())
+    throw new Error(`Each seed entry requires ${field}`);
+  return value.trim();
+}
+
+function normalizedSlug(value: string): string {
+  const slug = value.trim().toLowerCase();
+  if (!/^[a-z0-9][a-z0-9._-]{1,62}$/.test(slug))
+    throw new Error(`Invalid app slug ${value}`);
+  return slug;
+}
+
+async function bootstrapApps(path: string | undefined): Promise<void> {
+  const apps = await readSeed<AppSeed>(path, 'bootstrap_apps');
+  const normalized = apps.map((app) => ({
+    name: requireString(app.name, 'name'),
+    clientType: requireString(app.clientType, 'clientType'),
+    slug: normalizedSlug(requireString(app.slug, 'slug')),
+  }));
+  const slugs = normalized.map(({ slug }) => slug);
+  const names = normalized.map(({ name }) => name.toLowerCase());
+  if (new Set(slugs).size !== slugs.length)
+    throw new Error('App slugs must be unique within the seed');
+  if (new Set(names).size !== names.length)
+    throw new Error('App names must be unique within the seed');
+
   await AppDataSource.initialize();
-  const createdUserIds: string[] = [];
   try {
-    const appIds = new Map<string, string>();
+    const issued: Array<{ slug: string; value: string }> = [];
     await AppDataSource.transaction(async (tx) => {
-      await tx.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [
-        'auth-identity-service-bootstrap',
-      ]);
-      for (const app of seed.apps) {
-        const slug = app.slug.trim().toLowerCase();
-        const policy = app.policy ?? {};
-        const [existingApp] = await tx.query(
+      for (const app of normalized) {
+        const [existing] = await tx.query(
           `SELECT id, name, client_type FROM apps.applications WHERE slug = $1`,
-          [slug],
+          [app.slug],
         );
-        if (existingApp) {
-          const existingPolicy = await findApplicationPolicy(tx, existingApp.id);
+        if (existing) {
           if (
-            existingApp.name !== app.name.trim() ||
-            existingApp.client_type !== app.clientType.trim() ||
-            stableJson(existingPolicy) !== stableJson(policy)
+            existing.name !== app.name ||
+            existing.client_type !== app.clientType
           )
             throw new Error(
-              `App ${slug} is already registered with different settings. App records are immutable; add a new app with a new slug instead.`,
+              `App ${app.slug} is already registered with different metadata`,
             );
-          appIds.set(slug, existingApp.id);
           continue;
         }
 
-        const applicationId = randomUUID();
-        for (const [key, value] of Object.entries(policy)) {
-          await tx.query(
-            `INSERT INTO apps.application_policy_entries(application_id, key, value) VALUES ($1, $2, $3)`,
-            [applicationId, key, JSON.stringify(value)],
+        const [nameConflict] = await tx.query(
+          `SELECT slug FROM apps.applications WHERE lower(name) = lower($1)`,
+          [app.name],
+        );
+        if (nameConflict)
+          throw new Error(
+            `App name ${app.name} is already used by ${nameConflict.slug}`,
           );
-        }
+
+        const applicationId = randomUUID();
         await tx.query(
           `INSERT INTO apps.applications(id, slug, name, client_type) VALUES ($1, $2, $3, $4)`,
-          [applicationId, slug, app.name.trim(), app.clientType.trim()],
+          [applicationId, app.slug, app.name, app.clientType],
         );
-        appIds.set(slug, applicationId);
+        const credential = await issueApplicationCredential(
+          tx,
+          applicationId,
+          `${app.slug}-bootstrap`,
+          STARTER_SCOPES,
+        );
+        issued.push({ slug: app.slug, value: credential.value });
       }
-
-      for (const [key, value] of Object.entries({
-        'registration.mode': 'disabled',
-        'account.approval': 'auto_approve',
-        'auth.methods': ['password'],
-        'mfa.required': false,
-        'session.overflow_policy': 'block_new',
-        'token.refresh_rotation': 'rotate',
-        'email_verification.required': false,
-        'session.idle_timeout_minutes': 10080,
-        'session.max_concurrent': 3,
-        ...seed.settings,
-        'administration.app_slug': adminAppSlug,
-      })) {
-        await tx.query(
-          `INSERT INTO system.settings(id, key, value) VALUES ($1, $2, $3)
-           ON CONFLICT (key) WHERE application_id IS NULL DO NOTHING`,
-          [randomUUID(), key, JSON.stringify(value)],
-        );
-      }
-      const [configuredAdmin] = await tx.query(
-        `SELECT value #>> '{}' AS slug FROM system.settings WHERE key = 'administration.app_slug' AND application_id IS NULL`,
-      );
-      if (configuredAdmin?.slug?.toLowerCase() !== adminAppSlug)
-        throw new Error(
-          `The designated admin app cannot change after bootstrap. Keep ${adminAppSlug} as the first app in the seed.`,
-        );
-
-      const [existingRun] = await tx.query(
-        `SELECT id FROM system.bootstrap_runs WHERE run_key = $1`,
-        [seed.runKey],
-      );
-      if (existingRun) return;
-
-      for (const person of people) {
-        const result = await withBetterAuthTransaction(tx, () =>
-          auth.api.signUpEmail({
-            body: {
-              email: person.email,
-              name: person.name,
-              password: person.password,
-              ...(person.username ? { username: person.username } : {}),
-            },
-          }),
-        );
-        createdUserIds.push(result.user.id);
-        await tx.query(
-          `INSERT INTO identity.user_configs(id, user_id, is_superadmin, can_create_users, creation_source) VALUES ($1,$2,$3,$4,'seed')`,
-          [
-            randomUUID(),
-            result.user.id,
-            person.superAdmin,
-            person.canCreateUsers,
-          ],
-        );
-        for (const slug of person.appSlugs) {
-          const appId = appIds.get(slug.trim().toLowerCase());
-          if (!appId) throw new Error(`Unknown app slug ${slug}`);
-          await tx.query(
-            `INSERT INTO identity.user_application_access(id,user_id,application_id,status,grant_source) VALUES ($1,$2,$3,'active','seed')`,
-            [randomUUID(), result.user.id, appId],
-          );
-        }
-      }
-      await tx.query(
-        `INSERT INTO system.bootstrap_runs(id,run_key,completed_at,apps_count,users_count) VALUES ($1,$2,now(),$3,$4)`,
-        [
-          randomUUID(),
-          seed.runKey,
-          seed.apps.length,
-          people.length,
-        ],
-      );
     });
-  } catch (error) {
-    if (createdUserIds.length) {
-      await AppDataSource.query(
-        `DELETE FROM identity.users WHERE id = ANY($1::text[])`,
-        [createdUserIds],
-      );
-    }
-    throw error;
+    for (const credential of issued)
+      console.log(`App ${credential.slug} credential, save it once:\n${credential.value}`);
   } finally {
     await AppDataSource.destroy();
   }
 }
 
-void main().catch((error: unknown) => {
-  console.error(error);
+async function bootstrapAppPolicies(path: string | undefined): Promise<void> {
+  const seeds = await readSeed<AppPolicySeed>(path, 'bootstrap_apps_policies');
+  const normalized = seeds.map((seed) => {
+    const name = requireString(seed.app_name, 'app_name');
+    const slug = normalizedSlug(requireString(seed.app_slug, 'app_slug'));
+    if (!Array.isArray(seed.policy))
+      throw new Error(`Policy for app ${slug} must be an array`);
+    const policy = seed.policy.map((entry) => ({
+      key: requireString(entry?.key, `policy key for app ${slug}`),
+      value: entry?.value,
+    }));
+    if (policy.some(({ value }) => value === undefined))
+      throw new Error(`Every policy entry for app ${slug} requires a value`);
+    if (new Set(policy.map(({ key }) => key)).size !== policy.length)
+      throw new Error(`Policy keys for app ${slug} must be unique`);
+    return { name, slug, policy };
+  });
+
+  await AppDataSource.initialize();
+  try {
+    await AppDataSource.transaction(async (tx) => {
+      for (const seed of normalized) {
+        const [app] = await tx.query(
+          `SELECT id FROM apps.applications
+           WHERE slug = $1 AND lower(name) = lower($2)`,
+          [seed.slug, seed.name],
+        );
+        if (!app)
+          throw new Error(
+            `Registered app ${seed.name} (${seed.slug}) was not found`,
+          );
+        for (const entry of seed.policy) {
+          const [existing] = await tx.query(
+            `SELECT value FROM apps.application_policy_entries WHERE application_id = $1 AND key = $2`,
+            [app.id, entry.key],
+          );
+          if (existing) {
+            if (stableJson(existing.value) !== stableJson(entry.value))
+              throw new Error(
+                `Policy ${entry.key} for app ${seed.slug} already has a different value`,
+              );
+            continue;
+          }
+          await tx.query(
+            `INSERT INTO apps.application_policy_entries(application_id, key, value) VALUES ($1, $2, $3::jsonb)`,
+            [app.id, entry.key, JSON.stringify(entry.value)],
+          );
+        }
+      }
+    });
+  } finally {
+    await AppDataSource.destroy();
+  }
+}
+
+function validateUserSeed(seed: UserSeed) {
+  const name = requireString(seed.name, 'name');
+  const email = requireString(seed.email, 'email').toLowerCase();
+  const username = requireString(seed.username, 'username').toLowerCase();
+  if (seed.password !== undefined && seed.passwordSecret !== undefined)
+    throw new Error(`User ${email} must provide only one password field`);
+  const password = seed.password ?? seed.passwordSecret;
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
+    throw new Error(`Invalid email address ${email}`);
+  if (!/^[a-z0-9][a-z0-9_.-]{2,31}$/.test(username))
+    throw new Error(`Invalid username ${username}`);
+  if (!Array.isArray(seed.appsSlugs))
+    throw new Error(`User ${email} requires appsSlugs as an array`);
+  const appsSlugs = seed.appsSlugs.map((slug) =>
+    normalizedSlug(requireString(slug, `appsSlugs entry for ${email}`)),
+  );
+  if (new Set(appsSlugs).size !== appsSlugs.length)
+    throw new Error(`App slugs for user ${email} must be unique`);
+  if (
+    typeof password !== 'string' ||
+    password.length < 8 ||
+    password.trim().length === 0 ||
+    password.trim().toLowerCase().startsWith('replace_with')
+  )
+    throw new Error(`User ${email} requires a generated password of at least 8 characters`);
+  return { name, email, username, password, appsSlugs };
+}
+
+async function bootstrapUsers(path: string | undefined): Promise<void> {
+  const seeds = (await readSeed<UserSeed>(path, 'bootstrap_users')).map(
+    validateUserSeed,
+  );
+  const identities = seeds.flatMap(({ email, username }) => [email, username]);
+  if (new Set(identities).size !== identities.length)
+    throw new Error('Seed email addresses and usernames must be unique');
+
+  await AppDataSource.initialize();
+  try {
+    await AppDataSource.transaction(async (tx) => {
+      await tx.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [
+        'auth-identity-service-bootstrap-users',
+      ]);
+      for (const seed of seeds) {
+        const appRows = seed.appsSlugs.length
+          ? await tx.query(
+              `SELECT id, slug FROM apps.applications WHERE lower(slug::text) = ANY($1::text[])`,
+              [seed.appsSlugs],
+            )
+          : [];
+        const appIds = new Map(
+          appRows.map((app: { id: string; slug: string }) => [
+            String(app.slug).toLowerCase(),
+            app.id,
+          ]),
+        );
+        const missingSlugs = seed.appsSlugs.filter((slug) => !appIds.has(slug));
+        if (missingSlugs.length)
+          throw new Error(
+            `User ${seed.email} references unregistered app(s): ${missingSlugs.join(', ')}`,
+          );
+
+        const matchedUsers = await tx.query(
+          `SELECT id, name, lower(email) AS email, lower(username) AS username, deleted_at
+           FROM identity.users WHERE lower(email) = $1 OR lower(username) = $2`,
+          [seed.email, seed.username],
+        );
+        let userId: string;
+        if (matchedUsers.length) {
+          const [existing] = matchedUsers;
+          if (
+            matchedUsers.length !== 1 ||
+            Boolean(existing.deleted_at) ||
+            existing.email !== seed.email ||
+            existing.username !== seed.username ||
+            existing.name !== seed.name
+          )
+            throw new Error(
+              `Seed identity conflicts with an existing account for ${seed.email}`,
+            );
+          userId = existing.id;
+        } else {
+          const signUpEmail = auth.api.signUpEmail as unknown as (input: {
+            body: Record<string, unknown>;
+          }) => Promise<{ user: { id: string } }>;
+          const result = await withBetterAuthTransaction(tx, () =>
+            signUpEmail({
+              body: {
+                email: seed.email,
+                name: seed.name,
+                username: seed.username,
+                password: seed.password,
+              },
+            }),
+          );
+          userId = result.user.id;
+        }
+
+        await tx.query(
+          `INSERT INTO identity.user_configs(id, user_id, creation_source)
+           VALUES ($1, $2, 'seed') ON CONFLICT (user_id) DO NOTHING`,
+          [randomUUID(), userId],
+        );
+
+        for (const slug of seed.appsSlugs) {
+          await tx.query(
+            `INSERT INTO identity.user_application_access(id, user_id, application_id, status, grant_source)
+             VALUES ($1, $2, $3, 'active', 'seed') ON CONFLICT (user_id, application_id) DO NOTHING`,
+            [randomUUID(), userId, appIds.get(slug)],
+          );
+        }
+      }
+    });
+  } finally {
+    await AppDataSource.destroy();
+  }
+}
+
+const [command, seedPath] = process.argv.slice(2);
+const commands: Record<string, (path: string | undefined) => Promise<void>> = {
+  apps: bootstrapApps,
+  policies: bootstrapAppPolicies,
+  users: bootstrapUsers,
+};
+const selectedCommand = commands[command ?? ''];
+if (!selectedCommand) {
+  console.error('Usage: bootstrap.ts <apps|policies|users> <seed-file>');
   process.exitCode = 1;
-});
+} else {
+  void selectedCommand(seedPath).catch((error: unknown) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
+}

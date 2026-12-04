@@ -2,16 +2,20 @@
 
 ## Implementation and verification
 
-1. Pin Better Auth and map its user/account models to `identity.users` and `identity.accounts`, and session/verification models to `auth.sessions` and `auth.verifications`. Establish Argon2id and username configuration, TypeORM-managed schemas, shared transactional writes, reversible migrations, repositories, settings validation, bootstrap (`make bootstrap SEED_FILE=...`), project policy updates (`make project-settings SETTINGS_FILE=...`), and the shared-key guard. Verify fresh install, restart, repeat seed, and rollback after a failing migration or seed, including failures after Better Auth has created records.
-2. Implement app/grant checks and both registration paths. Use module unit tests for each `execute()` operation and PostgreSQL-backed integration tests for uniqueness and atomicity. Cover disabled registration, missing email proof, and unauthorized internal actors.
-3. Implement login, online token verification, refresh, and session management. Cover wrong token type, wrong app, another deployment’s token, both expiry deadlines, refresh reuse, concurrent logins at the limit, and database failure.
-4. Implement read-only app administration and additive deployment bootstrap. Verify that completed seeds can add apps without rewriting existing records, database updates/deletes of app rows are rejected, and unauthorized admin requests fail.
+1. Apply the migration that makes policies app-owned and removes project settings and service-level user roles. Verify it on a fresh database and exercise legacy policy normalization.
+2. Implement transactional app registration and starter credential issuance, app policy seeding, and user seeding as three independent commands. Verify idempotent reruns, rollback after failed batches, and one-time credential output.
+3. Implement unified registration, app-scoped email verification, and soft-delete retention. Cover either accepted registration scope, pending grants, sign-in eligibility, verification isolation, first-login tracking, and safe cleanup of never-used new registrations.
+4. Keep login, online token verification, refresh, and self-service session operations app-scoped. Cover token type, app binding, idle and hard expiration, refresh reuse, concurrent logins, and database errors.
+5. Remove SuperAdmin and `/v1/admin` routes and service-level role checks. Keep app access checks and consumer-owned roles.
 
 ## V1 done when
 
-- [ ] A fresh deployment seeds one working SuperAdmin, its designated app, and only the optional users and grants supplied. Re-running the seed creates no duplicates.
-- [ ] A consuming app registers a user through Better Auth publicly with verification off or accepted backend proof when it is on. An authorized actor can also register a user internally. Both routes atomically create the Better Auth records, user config, and app grant.
-- [ ] A consuming app logs in and receives an access and refresh pair. Identity verifies both against live session state without persisting the tokens or their hashes.
-- [ ] A consuming app can read and list its user’s sessions, refresh them, revoke one or all, and observe idle and hard expiry. Another device is rejected when the per-app limit is reached.
-- [ ] A consuming app can log out the current session and confirm that both token types fail afterward. Other sessions remain usable.
-- [ ] The SuperAdmin can read registered apps and manage user grants. New apps are added by bootstrap without changing existing app identities. A consuming app can check user access, and revoking a grant invalidates the affected sessions.
+- [ ] A fresh deployment runs the migration chain, registers apps, adds policies, and seeds only the named users and grants.
+- [ ] App and policy bootstrap reruns preserve existing values. User reruns preserve passwords and revoked grants while adding missing app grants.
+- [ ] Every registered app can create accounts through the single registration route, with credential scope and `account.approval` controlling access and sign-in.
+- [ ] Apps requiring email verification keep user grants pending until that app's backend verifies the matching email.
+- [ ] A consuming backend logs in and receives access and refresh tokens. Online verification and refresh use current session, account, app, and grant state.
+- [ ] Consumers can list and revoke their own app sessions and check a user's grant for their app.
+- [ ] There are no service-level roles, SuperAdmin account, project settings table, or `/v1/admin` endpoints.
+- [ ] API credentials can be issued with explicit scopes and revoked by the developer CLI.
+- [ ] Scheduled retention sets `deleted_at` and never physically removes retained records.

@@ -1,28 +1,27 @@
 import { resolveSessionPolicy } from './index';
 
 describe('resolveSessionPolicy', () => {
-  it('applies app then project then built-in defaults', () => {
+  it('applies app values before built-in defaults', () => {
     expect(
       resolveSessionPolicy({
         accessLifetimeSeconds: 900,
         hardLifetimeSeconds: 2592000,
       }),
     ).toEqual({
-      registrationMode: 'public',
+      registrationMode: 'disabled',
       idleTimeoutSeconds: 604800,
       maxConcurrentSessions: 3,
     });
     expect(
       resolveSessionPolicy({
         app: { idleTimeoutSeconds: 3600 },
-        project: { maxConcurrentSessions: 8 },
         accessLifetimeSeconds: 900,
         hardLifetimeSeconds: 2592000,
       }),
-    ).toMatchObject({ idleTimeoutSeconds: 3600, maxConcurrentSessions: 8 });
+    ).toMatchObject({ idleTimeoutSeconds: 3600, maxConcurrentSessions: 3 });
   });
 
-  it('applies a user session limit before app and project limits', () => {
+  it('applies a user session limit before the app limit', () => {
     expect(
       resolveSessionPolicy({
         userSessionLimit: 2,

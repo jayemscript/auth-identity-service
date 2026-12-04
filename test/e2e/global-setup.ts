@@ -1,23 +1,24 @@
 import { createHash } from 'node:crypto';
 import { Client } from 'pg';
-import { credentialFor, E2E_SCOPES, readE2EConfig } from './support/config';
+import {
+  credentialFor,
+  E2E_CREATE_SCOPES,
+  E2E_REGISTRATION_SCOPES,
+  E2E_SCOPES,
+  readE2EConfig,
+} from './support/config';
 
 async function setup(): Promise<void> {
   const config = readE2EConfig();
-  if (!config.superAdminEmail || !config.superAdminPassword) {
-    throw new Error(
-      'E2E tests stopped: .env must define SUPERADMINEMAIL and SUPERADMINPASSWORD for admin API coverage.',
-    );
-  }
-
   const client = new Client(config.db);
   const requiredSlugs = [
     config.publicAppSlug,
-    config.adminAppSlug,
     config.alternateAppSlug,
     config.securityAppSlug,
     config.lockoutAppSlug,
     config.eventAppSlug,
+    config.verificationAppSlug,
+    config.verificationAlternateAppSlug,
   ];
   await client.connect();
   try {
@@ -27,7 +28,6 @@ async function setup(): Promise<void> {
       [
         [
           'public.migrations',
-          'system.bootstrap_runs',
           'system.policy_definitions',
           'apps.applications',
           'apps.application_credentials',
@@ -56,15 +56,6 @@ async function setup(): Promise<void> {
       );
     }
 
-    const bootstrap = await client.query(
-      'SELECT 1 FROM system.bootstrap_runs LIMIT 1',
-    );
-    if (!bootstrap.rowCount) {
-      throw new Error(
-        'E2E tests stopped: apply the bootstrap seed before running API tests.',
-      );
-    }
-
     await provisionFixtureApps(client, config);
 
     const apps = await client.query<{ slug: string }>(
@@ -88,7 +79,13 @@ async function setup(): Promise<void> {
   try {
     await cleanupClient.query('BEGIN');
     try {
-      const fixtureSlugs = [config.securityAppSlug, config.lockoutAppSlug, config.eventAppSlug];
+      const fixtureSlugs = [
+        config.securityAppSlug,
+        config.lockoutAppSlug,
+        config.eventAppSlug,
+        config.verificationAppSlug,
+        config.verificationAlternateAppSlug,
+      ];
       const fixtureApps = await cleanupClient.query<{ id: string }>(
         'SELECT id FROM apps.applications WHERE slug = ANY($1::text[])',
         [fixtureSlugs],
@@ -160,18 +157,28 @@ async function provisionFixtureApps(
   await client.query('BEGIN');
   try {
     const apps = [
-      { slug: config.securityAppSlug, name: 'E2E Security Rules', clientType: 'test', threshold: 0 },
-      { slug: config.lockoutAppSlug, name: 'E2E Login Lockouts', clientType: 'test', threshold: 3 },
-      { slug: config.eventAppSlug, name: 'E2E Event Outbox', clientType: 'test', threshold: 0 },
+      { slug: config.securityAppSlug, name: 'E2E Security Rules', clientType: 'test', threshold: 0, approval: 'auto_approve' },
+      { slug: config.lockoutAppSlug, name: 'E2E Login Lockouts', clientType: 'test', threshold: 3, approval: 'auto_approve' },
+      { slug: config.eventAppSlug, name: 'E2E Event Outbox', clientType: 'test', threshold: 0, approval: 'auto_approve' },
+      { slug: config.verificationAppSlug, name: 'E2E Email Verification', clientType: 'test', threshold: 0, approval: 'email_verification' },
+      { slug: config.verificationAlternateAppSlug, name: 'E2E Email Verification Alternate', clientType: 'test', threshold: 0, approval: 'email_verification' },
     ];
     for (const app of apps) {
-      const existing = await client.query('SELECT 1 FROM apps.applications WHERE slug = $1', [app.slug]);
-      if (existing.rowCount) continue;
-      const id = await client.query<{ id: string }>('SELECT gen_random_uuid() AS id');
-      const applicationId = id.rows[0].id;
+      const existing = await client.query<{ id: string }>(
+        'SELECT id FROM apps.applications WHERE slug = $1',
+        [app.slug],
+      );
+      let applicationId = existing.rows[0]?.id;
+      if (!applicationId) {
+        const id = await client.query<{ id: string }>('SELECT gen_random_uuid() AS id');
+        applicationId = id.rows[0].id;
+        await client.query(
+          'INSERT INTO apps.applications(id,slug,name,client_type) VALUES ($1,$2,$3,$4)',
+          [applicationId, app.slug, app.name, app.clientType],
+        );
+      }
       const policy = {
-        'registration.mode': 'public',
-        'account.approval': 'auto_approve',
+        'account.approval': app.approval,
         'email_verification.required': false,
         'session.max_concurrent': 20,
         'session.idle_timeout_minutes': 10080,
@@ -180,13 +187,19 @@ async function provisionFixtureApps(
       };
       for (const [key, value] of Object.entries(policy))
         await client.query(
-          'INSERT INTO apps.application_policy_entries(application_id,key,value) VALUES ($1,$2,$3::jsonb)',
+          `INSERT INTO apps.application_policy_entries(application_id,key,value)
+           VALUES ($1,$2,$3::jsonb) ON CONFLICT (application_id,key) DO NOTHING`,
           [applicationId, key, JSON.stringify(value)],
         );
-      await client.query(
-        'INSERT INTO apps.applications(id,slug,name,client_type) VALUES ($1,$2,$3,$4)',
-        [applicationId, app.slug, app.name, app.clientType],
+      const existingPolicy = await client.query<{ key: string; value: unknown }>(
+        'SELECT key,value FROM apps.application_policy_entries WHERE application_id = $1',
+        [applicationId],
       );
+      for (const [key, value] of Object.entries(policy)) {
+        const stored = existingPolicy.rows.find((entry) => entry.key === key)?.value;
+        if (JSON.stringify(stored) !== JSON.stringify(value))
+          throw new Error(`Fixture app ${app.slug} has conflicting policy ${key}.`);
+      }
     }
     await client.query('COMMIT');
   } catch (error) {
@@ -203,9 +216,11 @@ async function provisionCredentials(
   await client.query('BEGIN');
   try {
     for (const slug of new Set(appSlugs)) {
-      const [full, limited] = [
+      const [full, limited, registration, create] = [
         credentialFor(config, slug, 'full'),
         credentialFor(config, slug, 'limited'),
+        credentialFor(config, slug, 'registration'),
+        credentialFor(config, slug, 'create'),
       ];
       const app = await client.query<{ id: string }>(
         `SELECT id FROM apps.applications WHERE slug = $1 AND status = 'active'`,
@@ -214,7 +229,7 @@ async function provisionCredentials(
       const applicationId = app.rows[0]?.id;
       if (!applicationId) throw new Error(`App ${slug} disappeared during setup.`);
 
-      for (const credential of [full, limited]) {
+      for (const credential of [full, limited, registration, create]) {
         const hash = createHash('sha256')
           .update(credential.secret)
           .digest('hex');
@@ -228,7 +243,13 @@ async function provisionCredentials(
            VALUES ($1, $2, $3, $4, now() + interval '4 hours', NULL)`,
           [credential.id, applicationId, credential.name, hash],
         );
-        const scopes = credential === full ? E2E_SCOPES : ['auth:login'];
+        const scopes = credential === full
+          ? E2E_SCOPES
+          : credential === registration
+            ? E2E_REGISTRATION_SCOPES
+            : credential === create
+              ? E2E_CREATE_SCOPES
+              : ['auth:login'];
         for (const scope of scopes) {
           await client.query(
             `INSERT INTO apps.application_credential_scopes (credential_id, scope)

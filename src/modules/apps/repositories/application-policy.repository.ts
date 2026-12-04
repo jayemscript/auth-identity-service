@@ -7,27 +7,22 @@ export async function resolveEffectivePolicy(
   manager: QueryManager,
   applicationId: string,
 ): Promise<Record<string, unknown>> {
-  const [appRows, globalRows] = await Promise.all([
-    manager.query(
-      `SELECT key, value FROM apps.application_policy_entries WHERE application_id = $1`,
-      [applicationId],
-    ),
-    manager.query(
-      `SELECT key, value FROM system.settings WHERE application_id IS NULL`,
-    ),
-  ]);
-  const globalValues = Object.fromEntries(
-    globalRows.map((row: { key: string; value: unknown }) => [row.key, row.value]),
+  const appRows = await manager.query(
+    `SELECT key, value FROM apps.application_policy_entries WHERE application_id = $1`,
+    [applicationId],
   );
   const appValues = Object.fromEntries(
     appRows.map((row: { key: string; value: unknown }) => [row.key, row.value]),
   );
-  return Object.fromEntries(
+  const policy = Object.fromEntries(
     Object.entries(POLICY_DEFAULTS).map(([key, fallback]) => [
       key,
-      appValues[key] ?? globalValues[key] ?? fallback,
+      appValues[key] ?? fallback,
     ]),
   );
+  if (!Object.hasOwn(appValues, 'account.approval') && appValues['email_verification.required'])
+    policy['account.approval'] = 'email_verification';
+  return policy;
 }
 
 export async function findApplicationPolicy(

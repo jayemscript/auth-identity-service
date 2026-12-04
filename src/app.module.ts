@@ -14,9 +14,9 @@ import {
 import { AuthSession, Verification } from './modules/auth/entities';
 import { Accounts } from './modules/identity/entities';
 import { HealthModule } from './modules/health';
-import { AppsModule } from './modules/apps';
 import { ChallengesModule } from './modules/challenges';
-import { MessagingModule } from './modules/messaging';
+import { SchedulerModule } from './modules/scheduler';
+import { RateLimiterModule } from './modules/rate-limiter/rate-limiter.module';
 
 @Module({
   imports: [
@@ -53,11 +53,11 @@ import { MessagingModule } from './modules/messaging';
     }),
     DatabaseModule,
     AuthModule,
-    AppsModule,
     IdentityModule,
     HealthModule,
     ChallengesModule,
-    MessagingModule,
+    SchedulerModule,
+    RateLimiterModule,
   ],
 })
 export class AppModule {}

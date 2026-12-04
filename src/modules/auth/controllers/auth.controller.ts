@@ -2,6 +2,8 @@ import {
   BadRequestException,
   Body,
   Controller,
+  HttpCode,
+  HttpStatus,
   Post,
   Req,
   UseGuards,
@@ -48,6 +50,7 @@ export class AuthController {
   }
 
   @Post('verify')
+  @HttpCode(HttpStatus.OK)
   @RequireAppScopes('tokens:verify')
   async verify(@Body() body: VerifyTokenRequestDto, @Req() request: Request) {
     const appSlug = request.header('x-app-id');

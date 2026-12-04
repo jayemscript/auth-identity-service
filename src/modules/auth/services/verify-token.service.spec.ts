@@ -6,13 +6,23 @@ import { VerifyTokenService } from './verify-token.service';
 describe('VerifyTokenService', () => {
   const verifyAsync = jest.fn();
   const query = jest.fn();
+  const dataSource = {
+    query,
+    manager: { query },
+    transaction: jest.fn((callback: (manager: { query: jest.Mock }) => unknown) =>
+      callback({ query }),
+    ),
+  };
+  const policy = { execute: jest.fn().mockResolvedValue({ 'session.ip_binding': 'off', 'account.approval': 'auto_approve' }) };
   let service: VerifyTokenService;
 
   beforeEach(() => {
     jest.clearAllMocks();
     service = new VerifyTokenService(
       { verifyAsync } as unknown as JwtService,
-      { query } as unknown as DataSource,
+      dataSource as unknown as DataSource,
+      policy as never,
+      { enforce: jest.fn().mockResolvedValue('ok') } as never,
     );
   });
 

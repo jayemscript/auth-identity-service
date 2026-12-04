@@ -1,46 +1,78 @@
-import { Body, Controller, Post, Req, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  ForbiddenException,
+  Param,
+  Post,
+  Put,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
 import type { Request } from 'express';
 import { ApiKeyGuard } from '../../auth/guards/api-key.guard';
 import { RegisterUserService } from '../services/register-user.service';
-import { UserSessionGuard } from '../../auth/guards/user-session.guard';
-import { RegisterUserDto } from '../dtos';
+import { RegisterUserDto, VerifyRegistrationEmailDto } from '../dtos';
 import { successResponse } from '../../../common';
-import { RequireAppScopes } from '../../../common/security';
+import {
+  RequireAnyAppScopes,
+  RequireAppScopes,
+} from '../../../common/security';
+
+type RegistrationRequest = Request & {
+  applicationCredential?: {
+    appId: string;
+    scopes: string[];
+    serviceKey?: boolean;
+  };
+};
 
 @Controller('v1/registration')
 @UseGuards(ApiKeyGuard)
 export class RegistrationController {
   constructor(private readonly registerUser: RegisterUserService) {}
 
-  @Post('public')
-  @RequireAppScopes('users:register')
-  async registerPublic(@Body() body: RegisterUserDto, @Req() request: Request) {
+  @Post()
+  @RequireAnyAppScopes('users:register', 'users:create')
+  async register(
+    @Body() body: RegisterUserDto,
+    @Req() request: RegistrationRequest,
+  ) {
+    this.assertEmailVerificationScope(request, body.verifiedEmail);
     const result = await this.registerUser.execute({
       ...body,
-      source: 'public_registration',
-      appSlug: request.header('x-app-id') ?? '',
+      source: 'registration',
+      applicationId: request.applicationCredential?.appId ?? '',
       ipAddress: request.ip,
     });
-    return successResponse(
-      'Your account was created. You can now sign in to this app.',
-      result,
-    );
+    return successResponse('Your account was created.', result);
   }
 
-  @Post('internal')
-  @RequireAppScopes('users:register')
-  @UseGuards(UserSessionGuard)
-  async registerInternal(
-    @Body() body: RegisterUserDto,
-    @Req() request: Request & { identity?: { userId: string; appId: string } },
+  @Put(':userId/email-verification')
+  @RequireAppScopes('users:verify-email')
+  async verifyEmail(
+    @Param('userId') userId: string,
+    @Body() body: VerifyRegistrationEmailDto,
+    @Req() request: RegistrationRequest,
   ) {
-    const result = await this.registerUser.execute({
-      ...body,
-      source: 'operator',
-      actorId: request.identity?.userId,
-      appSlug: request.identity?.appId ?? '',
-      ipAddress: request.ip,
+    const result = await this.registerUser.verifyEmail({
+      userId,
+      verifiedEmail: body.verifiedEmail,
+      applicationId: request.applicationCredential?.appId ?? '',
     });
-    return successResponse('The account was created successfully.', result);
+    return successResponse('The email address was verified for this app.', result);
+  }
+
+  private assertEmailVerificationScope(
+    request: RegistrationRequest,
+    verifiedEmail?: string,
+  ): void {
+    if (
+      verifiedEmail &&
+      !request.applicationCredential?.serviceKey &&
+      !request.applicationCredential?.scopes.includes('users:verify-email')
+    )
+      throw new ForbiddenException(
+        'This API credential cannot verify email addresses.',
+      );
   }
 }
