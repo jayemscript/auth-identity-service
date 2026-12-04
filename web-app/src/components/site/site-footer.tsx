@@ -6,6 +6,7 @@ const repository = [
   { title: "README", href: "https://github.com/jayemscript/auth-identity-service/blob/main/README.md" },
   { title: "Security", href: "https://github.com/jayemscript/auth-identity-service/blob/main/SECURITY.md" },
   { title: "Contributing", href: "https://github.com/jayemscript/auth-identity-service/blob/main/CONTRIBUTING.md" },
+  { title: "Changelog", href: "https://github.com/jayemscript/auth-identity-service/blob/main/CHANGELOG.md" },
 ];
 
 export function SiteFooter() {

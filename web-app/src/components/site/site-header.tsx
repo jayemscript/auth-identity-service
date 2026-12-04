@@ -35,6 +35,8 @@ const guideLinks = [
   { title: "Database design", href: "/docs/database" },
   { title: "Rate limiting", href: "/docs/rate-limiting" },
   { title: "Scheduled runs", href: "/docs/scheduled-runs" },
+  { title: "FAQ", href: "/docs/faq" },
+  { title: "Packages used", href: "/docs/packages" },
 ];
 
 const apiLinks = [
@@ -60,6 +62,7 @@ const repository = [
   { title: "README", href: "https://github.com/jayemscript/auth-identity-service/blob/main/README.md" },
   { title: "Security", href: "https://github.com/jayemscript/auth-identity-service/blob/main/SECURITY.md" },
   { title: "Contributing", href: "https://github.com/jayemscript/auth-identity-service/blob/main/CONTRIBUTING.md" },
+  { title: "Changelog", href: "https://github.com/jayemscript/auth-identity-service/blob/main/CHANGELOG.md" },
 ];
 
 function isActivePath(pathname: string, href: string) {
@@ -114,6 +117,7 @@ export function SiteHeader() {
   const [menuOpen, setMenuOpen] = useState(false);
 
   return (
+    <>
     <header className="sticky top-0 z-40 border-b border-border/80 bg-background/90 backdrop-blur-xl">
       <div className="mx-auto flex h-[4.5rem] w-full max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
         <Link
@@ -276,5 +280,27 @@ export function SiteHeader() {
         </Sheet>
       </div>
     </header>
+      <aside aria-label="Early development notice" className="border-b border-amber-600/20 bg-amber-500/10">
+        <div className="mx-auto flex w-full max-w-7xl flex-col gap-2 px-4 py-2.5 sm:flex-row sm:items-center sm:gap-3 sm:px-6 lg:px-8">
+          <span className="w-fit shrink-0 rounded-full border border-amber-600/25 bg-amber-500/10 px-2 py-1 text-[0.65rem] font-bold uppercase tracking-[0.12em] text-amber-900 dark:text-amber-200">
+            Early development
+          </span>
+          <span aria-label="Service version 1.0.6" className="w-fit shrink-0 rounded-full border border-border bg-background/70 px-2 py-1 font-mono text-[0.65rem] text-muted-foreground">
+            v1.0.6
+          </span>
+          <p className="text-xs leading-5 text-muted-foreground">
+            Expect issues, errors, bugs, and security vulnerabilities.
+          </p>
+          <a
+            className="w-fit shrink-0 rounded-sm text-xs font-semibold text-foreground underline decoration-primary/60 underline-offset-4 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:ml-auto"
+            href="https://github.com/jayemscript/auth-identity-service/issues"
+            rel="noreferrer"
+            target="_blank"
+          >
+            Submit an issue
+          </a>
+        </div>
+      </aside>
+    </>
   );
 }

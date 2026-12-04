@@ -1,5 +1,7 @@
 # Auth and Identity Service
 
+**Version:** v1.0.6 · **License:** MIT
+
 One API for authentication and identity across your apps. This headless service manages users, sign-in, sessions, and app access, using PostgreSQL for storage and TypeORM for data access. Bring your own frontend and keep business roles and permissions in each app.
 
 ## Quick start
@@ -29,5 +31,6 @@ Review the setup, authentication, credential, and database guides in the [`web-a
 ## Repository
 
 - [GitHub repository](https://github.com/jayemscript/auth-identity-service)
+- [Changelog](CHANGELOG.md)
 - [Security policy](SECURITY.md)
 - [Contributing guide](CONTRIBUTING.md)

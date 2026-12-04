@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowDownRight, ArrowRight, ArrowUpRight, BookOpen, CalendarClock, Database, Fingerprint, Gauge, Layers3, ShieldCheck } from "lucide-react";
+import { ArrowDownRight, ArrowRight, ArrowUpRight, BookOpen, CalendarClock, CircleHelp, Database, Fingerprint, Gauge, Layers3, Package, ShieldCheck } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 
@@ -59,6 +59,20 @@ const guides = [
     description: "Understand app registration records and policy resolution inside the service.",
     href: "/docs/internals/apps",
     icon: Layers3,
+  },
+  {
+    index: "09",
+    title: "FAQ",
+    description: "Get quick answers about supported apps, hosting, headless use, and app ownership.",
+    href: "/docs/faq",
+    icon: CircleHelp,
+  },
+  {
+    index: "10",
+    title: "Packages Used",
+    description: "See the main backend, database, web, and development packages in this project.",
+    href: "/docs/packages",
+    icon: Package,
   },
 ];
 

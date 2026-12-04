@@ -7,6 +7,8 @@ const guides = [
   { title: "Database and ERD Design", href: "/docs/database" },
   { title: "Rate Limiting", href: "/docs/rate-limiting" },
   { title: "Scheduled Runs", href: "/docs/scheduled-runs" },
+  { title: "FAQ", href: "/docs/faq" },
+  { title: "Packages Used", href: "/docs/packages" },
   { title: "API Reference", href: "/docs/api" },
   { title: "Apps Module Internals", href: "/docs/internals/apps" },
 ];

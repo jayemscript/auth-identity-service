@@ -34,6 +34,13 @@ export default function AppCredentialsPage() {
           <p>Store separate credentials for distinct backends when they need different access. This lets you rotate or revoke one backend without affecting the others.</p>
         </DocSection>
 
+        <DocSection title="Rotate credentials in production">
+          <p>Rotate app credentials regularly using a schedule your team can maintain. Issue a replacement, update the consuming backend's secret store, confirm it works, and then revoke the old credential. This limits the time a stolen, reused, or leaked key remains useful.</p>
+          <Callout title="Rotate immediately after suspected exposure">
+            <p>If a credential may have been shared or accessed by someone else, issue a replacement and revoke the exposed credential as soon as the consuming app is updated. Keep app credentials on the server; never ship them in browser code.</p>
+          </Callout>
+        </DocSection>
+
         <DocSection title="Revoke a credential">
           <p>Use the credential ID portion before the dot. Revocation takes effect for requests using that credential.</p>
           <CodeBlock label="Terminal">{"make revoke-app-credential APP_SLUG=public-ecommerce-web CREDENTIAL_ID=<credential-id>"}</CodeBlock>
