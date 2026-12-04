@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowDownRight, ArrowRight, ArrowUpRight, CalendarClock, Database, Fingerprint, Gauge, Layers3, ShieldCheck } from "lucide-react";
+import { ArrowDownRight, ArrowRight, ArrowUpRight, BookOpen, CalendarClock, Database, Fingerprint, Gauge, Layers3, ShieldCheck } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 
@@ -45,6 +45,20 @@ const guides = [
     description: "See which records the service cleans up and when each job runs.",
     href: "/docs/scheduled-runs",
     icon: CalendarClock,
+  },
+  {
+    index: "07",
+    title: "API Reference",
+    description: "Test Auth and Identity endpoints directly with cURL or Postman.",
+    href: "/docs/api",
+    icon: BookOpen,
+  },
+  {
+    index: "08",
+    title: "Apps Module Internals",
+    description: "Understand app registration records and policy resolution inside the service.",
+    href: "/docs/internals/apps",
+    icon: Layers3,
   },
 ];
 
@@ -131,7 +145,7 @@ export default function Home() {
             <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">Start here</p>
             <h2 className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl" id="guides-title">Build on the identity layer</h2>
           </div>
-          <p className="max-w-md text-sm leading-6 text-muted-foreground">Six practical guides take you from a fresh clone to a backend connected to its app.</p>
+          <p className="max-w-md text-sm leading-6 text-muted-foreground">Browse setup guides, direct API references, and internal module notes.</p>
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           {guides.map((guide) => {

@@ -7,6 +7,8 @@ const guides = [
   { title: "Database and ERD Design", href: "/docs/database" },
   { title: "Rate Limiting", href: "/docs/rate-limiting" },
   { title: "Scheduled Runs", href: "/docs/scheduled-runs" },
+  { title: "API Reference", href: "/docs/api" },
+  { title: "Apps Module Internals", href: "/docs/internals/apps" },
 ];
 
 export function DocsPage({
@@ -41,7 +43,7 @@ export function DocsPage({
       <article className="docs-content mt-8 max-w-3xl sm:mt-10">{children}</article>
       <nav aria-label="Other guides" className="mt-14 border-t border-border pt-7">
         <p className="mb-4 text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-          Explore the guides
+          More documentation
         </p>
         <div className="grid gap-2 sm:grid-cols-2">
           {guides.map((guide) => (

@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import { Github, Menu } from "lucide-react";
+import { ChevronDown, Github, Menu } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -16,6 +16,11 @@ import {
   NavigationMenuTrigger,
 } from "@/components/ui/navigation-menu";
 import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
+import {
   Sheet,
   SheetContent,
   SheetHeader,
@@ -23,13 +28,31 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet";
 
-const guides = [
+const guideLinks = [
   { title: "Installation", href: "/docs/installation" },
   { title: "Authentication", href: "/docs/authentication" },
   { title: "App credentials", href: "/docs/app-credentials" },
   { title: "Database design", href: "/docs/database" },
   { title: "Rate limiting", href: "/docs/rate-limiting" },
   { title: "Scheduled runs", href: "/docs/scheduled-runs" },
+];
+
+const apiLinks = [
+  { title: "Overview and testing", href: "/docs/api" },
+  { title: "Auth", href: "/docs/api/auth" },
+  { title: "Auth sessions", href: "/docs/api/auth/sessions" },
+  { title: "Identity", href: "/docs/api/identity" },
+  { title: "App access", href: "/docs/api/identity/app-access" },
+];
+
+const internalLinks = [
+  { title: "Apps module", href: "/docs/internals/apps" },
+];
+
+const navigationGroups = [
+  { title: "Guides", links: guideLinks },
+  { title: "API Reference", links: apiLinks },
+  { title: "Internal Modules", links: internalLinks },
 ];
 
 const repository = [
@@ -39,37 +62,50 @@ const repository = [
   { title: "Contributing", href: "https://github.com/jayemscript/auth-identity-service/blob/main/CONTRIBUTING.md" },
 ];
 
-function GuideLinks({
-  pathname,
-  onNavigate,
-}: {
-  pathname: string;
-  onNavigate?: () => void;
-}) {
-  return (
-    <>
-      {guides.map((guide) => {
-        const active = pathname === guide.href;
+function isActivePath(pathname: string, href: string) {
+  return pathname === href;
+}
 
-        return (
-          <NavigationMenuItem className="w-full md:w-auto" key={guide.href}>
-            <NavigationMenuLink
-              asChild
-              active={active}
-              className="w-full rounded-lg px-3 py-2 text-sm text-muted-foreground data-[active=true]:bg-primary/10 data-[active=true]:font-semibold data-[active=true]:text-foreground focus-visible:ring-2 focus-visible:ring-ring md:w-auto"
-            >
-              <Link
-                aria-current={active ? "page" : undefined}
-                href={guide.href}
-                onClick={onNavigate}
-              >
-                {guide.title}
-              </Link>
-            </NavigationMenuLink>
-          </NavigationMenuItem>
-        );
-      })}
-    </>
+function DesktopGroup({
+  title,
+  links,
+  pathname,
+}: {
+  title: string;
+  links: { title: string; href: string }[];
+  pathname: string;
+}) {
+  const active = links.some((link) => isActivePath(pathname, link.href));
+
+  return (
+    <NavigationMenuItem>
+      <NavigationMenuTrigger
+        className={`rounded-lg bg-transparent px-3 py-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground data-[state=open]:bg-accent ${active ? "bg-primary/10 font-semibold text-foreground" : ""}`}
+      >
+        {title}
+      </NavigationMenuTrigger>
+      <NavigationMenuContent className="right-0 left-auto min-w-56 rounded-xl border border-border bg-card p-2 shadow-xl">
+        <ul className="grid gap-1">
+          {links.map((link) => {
+            const isActive = isActivePath(pathname, link.href);
+
+            return (
+              <li key={link.href}>
+                <NavigationMenuLink
+                  active={isActive}
+                  asChild
+                  className="rounded-lg px-3 py-2 text-sm text-muted-foreground data-[active=true]:bg-primary/10 data-[active=true]:font-semibold data-[active=true]:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <Link aria-current={isActive ? "page" : undefined} href={link.href}>
+                    {link.title}
+                  </Link>
+                </NavigationMenuLink>
+              </li>
+            );
+          })}
+        </ul>
+      </NavigationMenuContent>
+    </NavigationMenuItem>
   );
 }
 
@@ -105,7 +141,14 @@ export function SiteHeader() {
           viewport={false}
         >
           <NavigationMenuList className="gap-1">
-            <GuideLinks pathname={pathname} />
+            {navigationGroups.map((group) => (
+              <DesktopGroup
+                key={group.title}
+                links={group.links}
+                pathname={pathname}
+                title={group.title}
+              />
+            ))}
             <NavigationMenuItem>
               <NavigationMenuTrigger className="rounded-lg bg-transparent px-3 py-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground data-[state=open]:bg-accent">
                 Project
@@ -157,10 +200,52 @@ export function SiteHeader() {
                 viewport={false}
               >
                 <NavigationMenuList className="w-full flex-col items-stretch gap-1">
-                  <GuideLinks
-                    onNavigate={() => setMenuOpen(false)}
-                    pathname={pathname}
-                  />
+                  {navigationGroups.map((group) => {
+                    const activeGroup = group.links.some((link) =>
+                      isActivePath(pathname, link.href),
+                    );
+
+                    return (
+                      <NavigationMenuItem className="w-full" key={group.title}>
+                        <Collapsible defaultOpen={activeGroup}>
+                          <CollapsibleTrigger asChild>
+                            <button
+                              className={`flex w-full items-center justify-between rounded-lg px-3 py-3 text-left text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${activeGroup ? "bg-primary/10 text-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground"}`}
+                              type="button"
+                            >
+                              {group.title}
+                              <ChevronDown aria-hidden="true" className="size-4" />
+                            </button>
+                          </CollapsibleTrigger>
+                          <CollapsibleContent>
+                            <ul className="grid gap-1 pb-2 pl-3 pt-1">
+                              {group.links.map((link) => {
+                                const isActive = isActivePath(pathname, link.href);
+
+                                return (
+                                  <li key={link.href}>
+                                    <NavigationMenuLink
+                                      active={isActive}
+                                      asChild
+                                      className="w-full rounded-lg px-3 py-2 text-sm text-muted-foreground data-[active=true]:bg-primary/10 data-[active=true]:font-semibold data-[active=true]:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                                    >
+                                      <Link
+                                        aria-current={isActive ? "page" : undefined}
+                                        href={link.href}
+                                        onClick={() => setMenuOpen(false)}
+                                      >
+                                        {link.title}
+                                      </Link>
+                                    </NavigationMenuLink>
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          </CollapsibleContent>
+                        </Collapsible>
+                      </NavigationMenuItem>
+                    );
+                  })}
                 </NavigationMenuList>
               </NavigationMenu>
               <div className="border-t border-border pt-4">
