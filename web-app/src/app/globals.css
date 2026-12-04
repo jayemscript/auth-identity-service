@@ -1,0 +1,247 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "maplibre-gl/dist/maplibre-gl.css";
+
+@custom-variant dark (&:is(.dark *));
+
+:root {
+  --radius: 0.75rem;
+
+  /* Base surfaces — flat, no gradient */
+  --background: #f6f1e4;
+  --foreground: #241603;
+
+  --card: #ffffff;
+  --card-foreground: #241603;
+
+  --popover: #ffffff;
+  --popover-foreground: #241603;
+
+  /* Brand */
+  --primary: #d99a1c;
+  --primary-foreground: #241603;
+
+  --secondary: #241603;
+  --secondary-foreground: #f6ecd3;
+
+  --tertiary: #160b00;
+  --tertiary-foreground: #f6d78a;
+
+  --neutral: #241603;
+  --neutral-foreground: #ffffff;
+
+  /* Supporting */
+  --muted: #ece2c8;
+  --muted-foreground: #6b5a3a;
+
+  --accent: #f0e2bd;
+  --accent-foreground: #241603;
+
+  --destructive: #c1382f;
+  --destructive-foreground: #ffffff;
+
+  --border: #e2d6b3;
+  --input: #e2d6b3;
+  --ring: #d99a1c;
+
+  /* Light mode keeps the sidebar as a warm floating surface. */
+  --sidebar: #fffaf0;
+  --sidebar-foreground: #241603;
+  --sidebar-primary: #d99a1c;
+  --sidebar-primary-foreground: #fffaf0;
+  --sidebar-accent: #f0e2bd;
+  --sidebar-accent-foreground: #241603;
+  --sidebar-border: #e2d6b3;
+  --sidebar-ring: #d99a1c;
+}
+
+.dark {
+  /* True dark neutral, not brown — yellow stays only in the accents */
+  --background: #0d0d0d;
+  --foreground: #f2ead8;
+
+  --card: #161616;
+  --card-foreground: #f2ead8;
+
+  --popover: #161616;
+  --popover-foreground: #f2ead8;
+
+  --primary: #eeb930;
+  --primary-foreground: #0d0d0d;
+
+  --secondary: #1c1c1c;
+  --secondary-foreground: #f2ead8;
+
+  --tertiary: #1c1c1c;
+  --tertiary-foreground: #f6d78a;
+
+  --neutral: #d8c7a3;
+  --neutral-foreground: #0d0d0d;
+
+  --muted: #1a1a1a;
+  --muted-foreground: #b8ac93;
+
+  --accent: #211b0d;
+  --accent-foreground: #eeb930;
+
+  --destructive: #e0685e;
+  --destructive-foreground: #0d0d0d;
+
+  --border: #262626;
+  --input: #262626;
+  --ring: #eeb930;
+
+  /* Sidebar goes even darker than the page background, so it still
+     reads as its own panel instead of blending in. */
+  --sidebar: #050505;
+  --sidebar-foreground: #ecd9a0;
+  --sidebar-primary: #eeb930;
+  --sidebar-primary-foreground: #050505;
+  --sidebar-accent: #171205;
+  --sidebar-accent-foreground: #eeb930;
+  --sidebar-border: #1c1707;
+  --sidebar-ring: #eeb930;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-tertiary: var(--tertiary);
+  --color-tertiary-foreground: var(--tertiary-foreground);
+  --color-neutral: var(--neutral);
+  --color-neutral-foreground: var(--neutral-foreground);
+
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+
+  --font-sans: var(--font-inter);
+  --font-display: var(--font-fraunces);
+
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans), Arial, Helvetica, sans-serif;
+}
+
+/* Keep the sidebar scrollable without showing a native scrollbar. */
+[data-slot="sidebar"],
+[data-slot="sidebar"] * {
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+}
+
+[data-slot="sidebar"]::-webkit-scrollbar,
+[data-slot="sidebar"] *::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+
+/* Signature "delivery route" rule — used sparingly as a divider/underline */
+.route-rule {
+  background-image: radial-gradient(
+    circle,
+    var(--color-secondary) 1.5px,
+    transparent 1.5px
+  );
+  background-size: 8px 2px;
+  background-repeat: repeat-x;
+  background-position: left center;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+/* Optional: Add scroll padding for fixed header */
+html {
+  scroll-padding-top: 100px;
+}
+
+/* Floating desktop sidebar, matching the split-layout treatment. */
+@media (min-width: 768px) {
+  /* Give the collapsed rail enough room for a centered 32px icon button. */
+  .app-shell
+    [data-slot="sidebar"][data-collapsible="icon"]
+    [data-slot="sidebar-container"] {
+    padding: 0.5rem;
+  }
+
+  .app-shell [data-slot="sidebar-inner"] {
+    border-radius: 0.875rem;
+    box-shadow:
+      0 1px 3px rgb(0 0 0 / 0.08),
+      0 1px 2px rgb(0 0 0 / 0.05);
+  }
+}
+
+/* The mobile sheet is portaled outside .app-shell, so this must be global. */
+[data-slot="sheet-overlay"] {
+  background-color: rgb(0 0 0 / 0.35);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(3px);
+}
+
+.api-markdown {
+  color: var(--color-foreground);
+  font-size: 0.925rem;
+  line-height: 1.75;
+  width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.api-markdown > :first-child { margin-top: 0; }
+.api-markdown h1, .api-markdown h2, .api-markdown h3, .api-markdown h4 { margin: 1.6em 0 0.55em; font-weight: 650; line-height: 1.25; letter-spacing: -0.02em; }
+.api-markdown h1 { font-size: 1.8rem; }
+.api-markdown h2 { font-size: 1.4rem; }
+.api-markdown h3 { font-size: 1.1rem; }
+.api-markdown p, .api-markdown ul, .api-markdown ol, .api-markdown table, .api-markdown blockquote { margin: 1em 0; }
+.api-markdown ul, .api-markdown ol { padding-left: 1.5rem; }
+.api-markdown ul { list-style: disc; }
+.api-markdown ol { list-style: decimal; }
+.api-markdown li { padding-left: 0.2rem; }
+.api-markdown a { color: var(--color-primary); text-decoration: underline; text-underline-offset: 3px; }
+.api-markdown code:not(pre code) { border-radius: 0.25rem; background: var(--color-muted); padding: 0.12rem 0.3rem; font-size: 0.88em; }
+.api-markdown pre { box-sizing: border-box; display: block; width: 100%; min-width: 0; max-width: 100%; margin: 1.15rem 0; overflow-x: auto; border: 1px solid var(--color-border); border-radius: 0.75rem; background: #111; padding: 1rem; color: #f4f4f5; font-size: 0.78rem; line-height: 1.65; white-space: pre; }
+.api-markdown pre code { display: block; width: max-content; min-width: 100%; max-width: none; white-space: inherit; }
+.api-markdown table { width: 100%; border-collapse: collapse; display: block; overflow-x: auto; }
+.api-markdown th, .api-markdown td { border: 1px solid var(--color-border); padding: 0.55rem 0.7rem; text-align: left; vertical-align: top; }
+.api-markdown th { background: var(--color-muted); font-weight: 600; }
+.api-markdown blockquote { border-left: 3px solid var(--color-primary); padding-left: 1rem; color: var(--color-muted-foreground); }
+.api-code-block { position: relative; width: 100%; min-width: 0; margin: 1.15rem 0; }
+.api-code-copy { position: absolute; top: 0.55rem; right: 0.55rem; z-index: 1; border: 1px solid #52525b; border-radius: 0.375rem; background: #27272a; padding: 0.25rem 0.55rem; color: #fafafa; font-size: 0.7rem; cursor: pointer; }
+.api-code-copy:hover { background: #3f3f46; }
