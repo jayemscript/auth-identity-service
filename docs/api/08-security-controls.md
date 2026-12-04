@@ -17,7 +17,7 @@ The default threshold is `0`, which disables failed-password lockout unless an o
 
 ## Registration controls
 
-See [Registration](./01-registration.md) for the public and internal registration requests. Both routes apply the target app's IP and email-domain rules before creating the account.
+See [Registration](./01-registration.md) for the registration request. It applies the target app's IP and email-domain rules before creating the account.
 
 | HTTP status | Error code | Meaning |
 | --- | --- | --- |

@@ -49,10 +49,12 @@ export class VerifyTokenService {
           s.hard_expires_at AS hard_expires_at, s.revoked_at AS revoked_at, s.refresh_generation AS refresh_generation, s.ip_address,
           a.slug AS app_slug, c.status AS user_status, c.is_banned, c.ban_expires_at,
           g.status AS grant_status, g.email_verified_at
-         FROM auth.sessions s JOIN apps.applications a ON a.id = s.application_id
+         FROM auth.sessions s
+         JOIN identity.users u ON u.id = s.user_id AND u.deleted_at IS NULL
+         JOIN apps.applications a ON a.id = s.application_id
          JOIN identity.user_configs c ON c.user_id = s.user_id
          JOIN identity.user_application_access g ON g.user_id = s.user_id AND g.application_id = a.id
-         WHERE s.id = $1 AND s.user_id = $2`,
+         WHERE s.id = $1 AND s.user_id = $2 AND s.deleted_at IS NULL`,
         [claims.sid, claims.sub],
       );
       if (

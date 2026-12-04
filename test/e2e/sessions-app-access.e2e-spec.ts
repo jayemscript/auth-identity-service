@@ -19,7 +19,7 @@ describe('self-service sessions and app access', () => {
     user = withVerifiedEmail(uniqueUser('sessions'));
     trackUserEmail(user.email);
     await api()
-      .post('/v1/registration/public')
+      .post('/v1/registration')
       .set(appHeaders(config.publicAppSlug))
       .send(user)
       .expect(201);

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { Client } from 'pg';
 import {
   credentialFor,
+  E2E_CREATE_SCOPES,
   E2E_REGISTRATION_SCOPES,
   E2E_SCOPES,
   readE2EConfig,
@@ -16,8 +17,6 @@ async function setup(): Promise<void> {
     config.securityAppSlug,
     config.lockoutAppSlug,
     config.eventAppSlug,
-    config.anyRegistrationAppSlug,
-    config.disabledRegistrationAppSlug,
     config.verificationAppSlug,
     config.verificationAlternateAppSlug,
   ];
@@ -84,8 +83,6 @@ async function setup(): Promise<void> {
         config.securityAppSlug,
         config.lockoutAppSlug,
         config.eventAppSlug,
-        config.anyRegistrationAppSlug,
-        config.disabledRegistrationAppSlug,
         config.verificationAppSlug,
         config.verificationAlternateAppSlug,
       ];
@@ -160,13 +157,11 @@ async function provisionFixtureApps(
   await client.query('BEGIN');
   try {
     const apps = [
-      { slug: config.securityAppSlug, name: 'E2E Security Rules', clientType: 'test', threshold: 0, mode: 'public', approval: 'auto_approve' },
-      { slug: config.lockoutAppSlug, name: 'E2E Login Lockouts', clientType: 'test', threshold: 3, mode: 'public', approval: 'auto_approve' },
-      { slug: config.eventAppSlug, name: 'E2E Event Outbox', clientType: 'test', threshold: 0, mode: 'public', approval: 'auto_approve' },
-      { slug: config.anyRegistrationAppSlug, name: 'E2E Any Registration', clientType: 'test', threshold: 0, mode: 'any', approval: 'auto_approve' },
-      { slug: config.disabledRegistrationAppSlug, name: 'E2E Disabled Registration', clientType: 'test', threshold: 0, mode: 'disabled', approval: 'auto_approve' },
-      { slug: config.verificationAppSlug, name: 'E2E Email Verification', clientType: 'test', threshold: 0, mode: 'public', approval: 'email_verification' },
-      { slug: config.verificationAlternateAppSlug, name: 'E2E Email Verification Alternate', clientType: 'test', threshold: 0, mode: 'public', approval: 'email_verification' },
+      { slug: config.securityAppSlug, name: 'E2E Security Rules', clientType: 'test', threshold: 0, approval: 'auto_approve' },
+      { slug: config.lockoutAppSlug, name: 'E2E Login Lockouts', clientType: 'test', threshold: 3, approval: 'auto_approve' },
+      { slug: config.eventAppSlug, name: 'E2E Event Outbox', clientType: 'test', threshold: 0, approval: 'auto_approve' },
+      { slug: config.verificationAppSlug, name: 'E2E Email Verification', clientType: 'test', threshold: 0, approval: 'email_verification' },
+      { slug: config.verificationAlternateAppSlug, name: 'E2E Email Verification Alternate', clientType: 'test', threshold: 0, approval: 'email_verification' },
     ];
     for (const app of apps) {
       const existing = await client.query<{ id: string }>(
@@ -183,7 +178,6 @@ async function provisionFixtureApps(
         );
       }
       const policy = {
-        'registration.mode': app.mode,
         'account.approval': app.approval,
         'email_verification.required': false,
         'session.max_concurrent': 20,
@@ -222,10 +216,11 @@ async function provisionCredentials(
   await client.query('BEGIN');
   try {
     for (const slug of new Set(appSlugs)) {
-      const [full, limited, registration] = [
+      const [full, limited, registration, create] = [
         credentialFor(config, slug, 'full'),
         credentialFor(config, slug, 'limited'),
         credentialFor(config, slug, 'registration'),
+        credentialFor(config, slug, 'create'),
       ];
       const app = await client.query<{ id: string }>(
         `SELECT id FROM apps.applications WHERE slug = $1 AND status = 'active'`,
@@ -234,7 +229,7 @@ async function provisionCredentials(
       const applicationId = app.rows[0]?.id;
       if (!applicationId) throw new Error(`App ${slug} disappeared during setup.`);
 
-      for (const credential of [full, limited, registration]) {
+      for (const credential of [full, limited, registration, create]) {
         const hash = createHash('sha256')
           .update(credential.secret)
           .digest('hex');
@@ -252,7 +247,9 @@ async function provisionCredentials(
           ? E2E_SCOPES
           : credential === registration
             ? E2E_REGISTRATION_SCOPES
-            : ['auth:login'];
+            : credential === create
+              ? E2E_CREATE_SCOPES
+              : ['auth:login'];
         for (const scope of scopes) {
           await client.query(
             `INSERT INTO apps.application_credential_scopes (credential_id, scope)

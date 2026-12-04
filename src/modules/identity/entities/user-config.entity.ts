@@ -27,6 +27,8 @@ export class UserConfig {
   createdByUserId?: string;
   @Column({ name: 'created_by_application_id', type: 'uuid', nullable: true })
   createdByApplicationId?: string;
+  @Column({ name: 'registration_cleanup_eligible', type: 'boolean', default: false })
+  registrationCleanupEligible!: boolean;
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt!: Date;
   @UpdateDateColumn({ name: 'updated_at', type: 'timestamptz' })

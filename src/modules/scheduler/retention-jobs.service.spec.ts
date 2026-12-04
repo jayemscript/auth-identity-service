@@ -14,14 +14,14 @@ describe('RetentionJobsService', () => {
   let jobs: RetentionJobsService;
 
   beforeEach(() => {
-    query.mockReset().mockResolvedValue([{ deleted_count: 0 }]);
+    query.mockReset().mockResolvedValue([{ archived_count: 0 }]);
     run.mockClear();
     jobs = new RetentionJobsService({ run } as unknown as ScheduledJobRunner);
   });
 
   it('cleans expired sessions in bounded batches', async () => {
     query.mockResolvedValue(
-      Array.from({ length: 20 }, () => [{ deleted_count: 500 }]).flat(),
+      Array.from({ length: 20 }, () => [{ archived_count: 500 }]).flat(),
     );
 
     await jobs.cleanupSessions();
@@ -34,6 +34,8 @@ describe('RetentionJobsService', () => {
     expect(query.mock.calls[0][0]).toContain('FROM auth.sessions');
     expect(query.mock.calls[0][0]).toContain('FOR UPDATE SKIP LOCKED');
     expect(query.mock.calls[0][0]).toContain("interval '30 days'");
+    expect(query.mock.calls[0][0]).toContain('SET deleted_at = now()');
+    expect(query.mock.calls[0][0]).not.toContain('DELETE FROM');
   });
 
   it('cleans security records and scopes the append-only audit cleanup', async () => {
@@ -59,9 +61,12 @@ describe('RetentionJobsService', () => {
     expect(query.mock.calls.map(([statement]) => statement).join('\n')).toContain(
       "interval '365 days'",
     );
+    expect(query.mock.calls.map(([statement]) => statement).join('\n')).toContain(
+      'SET deleted_at = now()',
+    );
   });
 
-  it('cleans terminal deliveries and only removes unreferenced old events', async () => {
+  it('archives terminal deliveries and old events after every delivery is archived', async () => {
     await jobs.cleanupEvents();
 
     expect(run).toHaveBeenCalledWith(
@@ -73,5 +78,23 @@ describe('RetentionJobsService', () => {
     expect(query.mock.calls[0][0]).toContain("status IN ('delivered', 'dead')");
     expect(query.mock.calls[1][0]).toContain('events.domain_events');
     expect(query.mock.calls[1][0]).toContain('NOT EXISTS');
+    expect(query.mock.calls[1][0]).toContain('delivery.deleted_at IS NULL');
+  });
+
+  it('archives only eligible never-used registration accounts using locked bounded batches', async () => {
+    await jobs.archiveUnusedRegistrations();
+
+    expect(run).toHaveBeenCalledWith(
+      'archive-unused-registrations',
+      expect.any(Function),
+    );
+    expect(query).toHaveBeenCalledTimes(1);
+    expect(query.mock.calls[0][0]).toContain('configs.registration_cleanup_eligible');
+    expect(query.mock.calls[0][0]).toContain("interval '1 year'");
+    expect(query.mock.calls[0][0]).toContain('users.first_login_at IS NULL');
+    expect(query.mock.calls[0][0]).toContain('FOR UPDATE OF users SKIP LOCKED');
+    expect(query.mock.calls[0][0]).toContain('LIMIT $1');
+    expect(query.mock.calls[0][0]).toContain('SET deleted_at = now()');
+    expect(query.mock.calls[0][0]).not.toContain('DELETE FROM');
   });
 });

@@ -4,10 +4,6 @@
     "app_slug": "internal-admin",
     "policy": [
       {
-        "key": "registration.mode",
-        "value": "disabled"
-      },
-      {
         "key": "session.max_concurrent",
         "value": 5
       },
@@ -21,10 +17,6 @@
     "app_name": "Public E-commerce Web",
     "app_slug": "public-ecommerce-web",
     "policy": [
-      {
-        "key": "registration.mode",
-        "value": "public"
-      },
       {
         "key": "session.max_concurrent",
         "value": 10
@@ -42,41 +34,21 @@
   {
     "app_name": "Mobile App",
     "app_slug": "mobile-app",
-    "policy": [
-      {
-        "key": "registration.mode",
-        "value": "public"
-      }
-    ]
+    "policy": []
   },
   {
     "app_name": "Customer App",
     "app_slug": "customer-app",
-    "policy": [
-      {
-        "key": "registration.mode",
-        "value": "public"
-      }
-    ]
+    "policy": []
   },
   {
     "app_name": "Workspace Dashboard",
     "app_slug": "workspace-dashboard",
-    "policy": [
-      {
-        "key": "registration.mode",
-        "value": "any"
-      }
-    ]
+    "policy": []
   },
   {
     "app_name": "Business Dashboard",
     "app_slug": "business-dashboard",
-    "policy": [
-      {
-        "key": "registration.mode",
-        "value": "disabled"
-      }
-    ]
+    "policy": []
   }
 ]

@@ -21,8 +21,10 @@ export class ListSessionsService {
         WHEN s.expires_at <= now() OR s.hard_expires_at <= now() THEN 'expired' ELSE 'active' END AS status,
         s.created_at AS created_at, s.last_refreshed_at AS last_refresh_at,
         s.expires_at AS idle_expires_at, s.hard_expires_at AS hard_expires_at
-       FROM auth.sessions s JOIN apps.applications a ON a.id = s.application_id
-       WHERE s.user_id = $1 AND a.slug = $2
+       FROM auth.sessions s
+       JOIN identity.users u ON u.id = s.user_id AND u.deleted_at IS NULL
+       JOIN apps.applications a ON a.id = s.application_id
+       WHERE s.user_id = $1 AND s.deleted_at IS NULL AND a.slug = $2
        AND ($3::text IS NULL OR s.id = $3)
        AND ($4 = 'all' OR ($4 = 'active' AND s.revoked_at IS NULL AND s.expires_at > now() AND s.hard_expires_at > now())
          OR ($4 = 'revoked' AND s.revoked_at IS NOT NULL)

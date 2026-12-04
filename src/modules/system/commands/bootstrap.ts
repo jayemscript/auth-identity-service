@@ -256,7 +256,7 @@ async function bootstrapUsers(path: string | undefined): Promise<void> {
           );
 
         const matchedUsers = await tx.query(
-          `SELECT id, name, lower(email) AS email, lower(username) AS username
+          `SELECT id, name, lower(email) AS email, lower(username) AS username, deleted_at
            FROM identity.users WHERE lower(email) = $1 OR lower(username) = $2`,
           [seed.email, seed.username],
         );
@@ -265,6 +265,7 @@ async function bootstrapUsers(path: string | undefined): Promise<void> {
           const [existing] = matchedUsers;
           if (
             matchedUsers.length !== 1 ||
+            Boolean(existing.deleted_at) ||
             existing.email !== seed.email ||
             existing.username !== seed.username ||
             existing.name !== seed.name

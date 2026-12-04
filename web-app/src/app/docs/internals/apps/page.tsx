@@ -30,11 +30,11 @@ export default function AppsInternalsPage() {
         <DocSection title="Policy lookup functions">
           <p>The internal repository exposes three query helpers. <code>findApplicationPolicy</code> returns only the explicit stored entries for one app. <code>findApplicationPolicies</code> loads explicit entries for multiple app IDs and groups them into a map keyed by application ID. An empty ID list returns an empty map.</p>
           <p><code>resolveEffectivePolicy</code> starts with the catalog defaults and overlays stored entries for that app. If the app has no explicit <code>account.approval</code> value and its legacy <code>email_verification.required</code> value is true, the resolver selects <code>email_verification</code> as the approval policy.</p>
-          <CodeBlock label="Example policy entries">{"registration.mode = \"public\"\naccount.approval = \"email_verification\""}</CodeBlock>
+          <CodeBlock label="Example policy entry">{"account.approval = \"email_verification\""}</CodeBlock>
         </DocSection>
 
         <DocSection title="How other modules use the result">
-          <p>Auth uses effective policies during login and refresh to enforce app-specific approval and session behavior. Identity uses them to decide whether public or backend registration is available. Both read the app selected by <code>X-App-Id</code> through the shared policy resolver.</p>
+          <p>Auth uses effective policies during login and refresh to enforce app-specific approval and session behavior. Identity uses them to determine whether email proof is required before sign-in. Both read the app selected by <code>X-App-Id</code> through the shared policy resolver.</p>
           <Callout title="Stored and effective policies differ">
             <p>A stored-policy lookup includes only app entries. An effective-policy lookup also contains catalog defaults and compatibility fallback behavior. Runtime modules should use the resolver when they need the value currently in force.</p>
           </Callout>

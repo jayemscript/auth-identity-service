@@ -43,7 +43,7 @@ describe('app credentials and request authorization', () => {
 
   it('rejects operations outside the credential scope set', async () => {
     const response = await api()
-      .post('/v1/registration/public')
+      .post('/v1/registration')
       .set(appHeaders(config.publicAppSlug, { profile: 'limited' }))
       .send({ name: 'Denied User', email: 'denied@example.test', password: 'LocalTest123!' })
       .expect(403);

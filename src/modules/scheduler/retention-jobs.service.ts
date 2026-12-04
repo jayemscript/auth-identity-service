@@ -6,125 +6,162 @@ import { ScheduledJobRunner, ScheduledJobResult } from './scheduled-job-runner.s
 const BATCH_SIZE = 500;
 const MAX_BATCHES_PER_RUN = 20;
 
-const DELETE_EXPIRED_SESSIONS = `
+const ARCHIVE_EXPIRED_SESSIONS = `
   WITH selected AS (
     SELECT id
     FROM auth.sessions
-    WHERE LEAST(expires_at, hard_expires_at, revoked_at) < now() - interval '30 days'
+    WHERE deleted_at IS NULL
+      AND LEAST(expires_at, hard_expires_at, revoked_at) < now() - interval '30 days'
     ORDER BY LEAST(expires_at, hard_expires_at, revoked_at), id
     LIMIT $1
     FOR UPDATE SKIP LOCKED
-  ), deleted AS (
-    DELETE FROM auth.sessions sessions
-    USING selected
-    WHERE sessions.id = selected.id
+  ), archived AS (
+    UPDATE auth.sessions sessions
+    SET deleted_at = now()
+    FROM selected
+    WHERE sessions.id = selected.id AND sessions.deleted_at IS NULL
     RETURNING 1
   )
-  SELECT count(*)::int AS deleted_count FROM deleted`;
+  SELECT count(*)::int AS archived_count FROM archived`;
 
-const DELETE_OLD_LOGIN_ATTEMPTS = `
+const ARCHIVE_OLD_LOGIN_ATTEMPTS = `
   WITH selected AS (
     SELECT id
     FROM security.login_attempts
-    WHERE attempted_at < now() - interval '30 days'
+    WHERE deleted_at IS NULL
+      AND attempted_at < now() - interval '30 days'
     ORDER BY attempted_at, id
     LIMIT $1
     FOR UPDATE SKIP LOCKED
-  ), deleted AS (
-    DELETE FROM security.login_attempts attempts
-    USING selected
-    WHERE attempts.id = selected.id
+  ), archived AS (
+    UPDATE security.login_attempts attempts
+    SET deleted_at = now()
+    FROM selected
+    WHERE attempts.id = selected.id AND attempts.deleted_at IS NULL
     RETURNING 1
   )
-  SELECT count(*)::int AS deleted_count FROM deleted`;
+  SELECT count(*)::int AS archived_count FROM archived`;
 
-const DELETE_OLD_LOCKOUTS = `
+const ARCHIVE_OLD_LOCKOUTS = `
   WITH selected AS (
     SELECT id
     FROM security.account_lockouts
-    WHERE locked_until < now() - interval '30 days'
+    WHERE deleted_at IS NULL
+      AND locked_until < now() - interval '30 days'
     ORDER BY locked_until, id
     LIMIT $1
     FOR UPDATE SKIP LOCKED
-  ), deleted AS (
-    DELETE FROM security.account_lockouts lockouts
-    USING selected
-    WHERE lockouts.id = selected.id
+  ), archived AS (
+    UPDATE security.account_lockouts lockouts
+    SET deleted_at = now()
+    FROM selected
+    WHERE lockouts.id = selected.id AND lockouts.deleted_at IS NULL
     RETURNING 1
   )
-  SELECT count(*)::int AS deleted_count FROM deleted`;
+  SELECT count(*)::int AS archived_count FROM archived`;
 
-const DELETE_OLD_SECURITY_EVENTS = `
+const ARCHIVE_OLD_SECURITY_EVENTS = `
   WITH selected AS (
     SELECT id
     FROM security.security_events
-    WHERE created_at < now() - interval '90 days'
+    WHERE deleted_at IS NULL
+      AND created_at < now() - interval '90 days'
     ORDER BY created_at, id
     LIMIT $1
     FOR UPDATE SKIP LOCKED
-  ), deleted AS (
-    DELETE FROM security.security_events events
-    USING selected
-    WHERE events.id = selected.id
+  ), archived AS (
+    UPDATE security.security_events events
+    SET deleted_at = now()
+    FROM selected
+    WHERE events.id = selected.id AND events.deleted_at IS NULL
     RETURNING 1
   )
-  SELECT count(*)::int AS deleted_count FROM deleted`;
+  SELECT count(*)::int AS archived_count FROM archived`;
 
-const DELETE_OLD_AUDIT_LOGS = `
+const ARCHIVE_OLD_AUDIT_LOGS = `
   WITH selected AS (
     SELECT id
     FROM security.audit_logs
-    WHERE created_at < now() - interval '365 days'
+    WHERE deleted_at IS NULL
+      AND created_at < now() - interval '365 days'
     ORDER BY created_at, id
     LIMIT $1
     FOR UPDATE SKIP LOCKED
-  ), deleted AS (
-    DELETE FROM security.audit_logs logs
-    USING selected
-    WHERE logs.id = selected.id
+  ), archived AS (
+    UPDATE security.audit_logs logs
+    SET deleted_at = now()
+    FROM selected
+    WHERE logs.id = selected.id AND logs.deleted_at IS NULL
     RETURNING 1
   )
-  SELECT count(*)::int AS deleted_count FROM deleted`;
+  SELECT count(*)::int AS archived_count FROM archived`;
 
-const DELETE_TERMINAL_WEBHOOK_DELIVERIES = `
+const ARCHIVE_TERMINAL_WEBHOOK_DELIVERIES = `
   WITH selected AS (
     SELECT id
     FROM events.webhook_deliveries
     WHERE status IN ('delivered', 'dead')
+      AND deleted_at IS NULL
       AND finished_at < now() - interval '90 days'
     ORDER BY finished_at, id
     LIMIT $1
     FOR UPDATE SKIP LOCKED
-  ), deleted AS (
-    DELETE FROM events.webhook_deliveries deliveries
-    USING selected
-    WHERE deliveries.id = selected.id
+  ), archived AS (
+    UPDATE events.webhook_deliveries deliveries
+    SET deleted_at = now()
+    FROM selected
+    WHERE deliveries.id = selected.id AND deliveries.deleted_at IS NULL
     RETURNING 1
   )
-  SELECT count(*)::int AS deleted_count FROM deleted`;
+  SELECT count(*)::int AS archived_count FROM archived`;
 
-const DELETE_OLD_ORPHANED_DOMAIN_EVENTS = `
+const ARCHIVE_OLD_DOMAIN_EVENTS_WITH_ARCHIVED_DELIVERIES = `
   WITH selected AS (
     SELECT event.application_id, event.id
     FROM events.domain_events event
-    WHERE event.created_at < now() - interval '90 days'
+    WHERE event.deleted_at IS NULL
+      AND event.created_at < now() - interval '90 days'
       AND NOT EXISTS (
         SELECT 1
         FROM events.webhook_deliveries delivery
         WHERE delivery.application_id = event.application_id
           AND delivery.event_id = event.id
+          AND delivery.deleted_at IS NULL
       )
     ORDER BY event.created_at, event.id
     LIMIT $1
     FOR UPDATE SKIP LOCKED
-  ), deleted AS (
-    DELETE FROM events.domain_events events
-    USING selected
+  ), archived AS (
+    UPDATE events.domain_events events
+    SET deleted_at = now()
+    FROM selected
     WHERE events.application_id = selected.application_id
       AND events.id = selected.id
+      AND events.deleted_at IS NULL
     RETURNING 1
   )
-  SELECT count(*)::int AS deleted_count FROM deleted`;
+  SELECT count(*)::int AS archived_count FROM archived`;
+
+const ARCHIVE_NEVER_USED_REGISTRATIONS = `
+  WITH selected AS (
+    SELECT users.id
+    FROM identity.users users
+    JOIN identity.user_configs configs ON configs.user_id = users.id
+    WHERE configs.registration_cleanup_eligible
+      AND users.created_at <= now() - interval '1 year'
+      AND users.first_login_at IS NULL
+      AND users.deleted_at IS NULL
+    ORDER BY users.created_at, users.id
+    LIMIT $1
+    FOR UPDATE OF users SKIP LOCKED
+  ), archived AS (
+    UPDATE identity.users users
+    SET deleted_at = now()
+    FROM selected
+    WHERE users.id = selected.id AND users.deleted_at IS NULL
+    RETURNING 1
+  )
+  SELECT count(*)::int AS archived_count FROM archived`;
 
 @Injectable()
 export class RetentionJobsService {
@@ -137,7 +174,7 @@ export class RetentionJobsService {
   })
   cleanupSessions(): Promise<void> {
     return this.jobs.run('cleanup-expired-sessions', async (manager) => ({
-      sessions: await this.deleteInBatches(manager, DELETE_EXPIRED_SESSIONS),
+      sessionsArchived: await this.archiveInBatches(manager, ARCHIVE_EXPIRED_SESSIONS),
     }));
   }
 
@@ -148,16 +185,16 @@ export class RetentionJobsService {
   })
   cleanupSecurityHistory(): Promise<void> {
     return this.jobs.run('cleanup-security-history', async (manager) => ({
-      loginAttempts: await this.deleteInBatches(
+      loginAttemptsArchived: await this.archiveInBatches(
         manager,
-        DELETE_OLD_LOGIN_ATTEMPTS,
+        ARCHIVE_OLD_LOGIN_ATTEMPTS,
       ),
-      expiredLockouts: await this.deleteInBatches(manager, DELETE_OLD_LOCKOUTS),
-      securityEvents: await this.deleteInBatches(
+      expiredLockoutsArchived: await this.archiveInBatches(manager, ARCHIVE_OLD_LOCKOUTS),
+      securityEventsArchived: await this.archiveInBatches(
         manager,
-        DELETE_OLD_SECURITY_EVENTS,
+        ARCHIVE_OLD_SECURITY_EVENTS,
       ),
-      auditLogs: await this.deleteAuditLogsInBatches(manager),
+      auditLogsArchived: await this.archiveAuditLogsInBatches(manager),
     }));
   }
 
@@ -168,18 +205,32 @@ export class RetentionJobsService {
   })
   cleanupEvents(): Promise<void> {
     return this.jobs.run('cleanup-domain-events', async (manager) => ({
-      webhookDeliveries: await this.deleteInBatches(
+      webhookDeliveriesArchived: await this.archiveInBatches(
         manager,
-        DELETE_TERMINAL_WEBHOOK_DELIVERIES,
+        ARCHIVE_TERMINAL_WEBHOOK_DELIVERIES,
       ),
-      domainEvents: await this.deleteInBatches(
+      domainEventsArchived: await this.archiveInBatches(
         manager,
-        DELETE_OLD_ORPHANED_DOMAIN_EVENTS,
+        ARCHIVE_OLD_DOMAIN_EVENTS_WITH_ARCHIVED_DELIVERIES,
       ),
     }));
   }
 
-  private async deleteInBatches(
+  @Cron('40 0 * * *', {
+    name: 'archive-unused-registrations',
+    timeZone: 'UTC',
+    waitForCompletion: true,
+  })
+  archiveUnusedRegistrations(): Promise<void> {
+    return this.jobs.run('archive-unused-registrations', async (manager) => ({
+      usersArchived: await this.archiveInBatches(
+        manager,
+        ARCHIVE_NEVER_USED_REGISTRATIONS,
+      ),
+    }));
+  }
+
+  private async archiveInBatches(
     manager: EntityManager,
     statement: string,
   ): Promise<number> {
@@ -187,20 +238,20 @@ export class RetentionJobsService {
 
     for (let batch = 0; batch < MAX_BATCHES_PER_RUN; batch += 1) {
       const [result] = await manager.query(statement, [BATCH_SIZE]);
-      const deleted = Number(result?.deleted_count ?? 0);
-      total += deleted;
-      if (deleted < BATCH_SIZE) break;
+      const archived = Number(result?.archived_count ?? 0);
+      total += archived;
+      if (archived < BATCH_SIZE) break;
     }
 
     return total;
   }
 
-  private async deleteAuditLogsInBatches(
+  private async archiveAuditLogsInBatches(
     manager: EntityManager,
   ): Promise<number> {
     await manager.query(
       `SELECT set_config('app.audit_retention_cleanup', 'true', true)`,
     );
-    return this.deleteInBatches(manager, DELETE_OLD_AUDIT_LOGS);
+    return this.archiveInBatches(manager, ARCHIVE_OLD_AUDIT_LOGS);
   }
 }

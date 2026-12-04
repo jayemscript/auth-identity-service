@@ -29,7 +29,12 @@ export class SessionIpBindingService {
     const reason = storedIp ? 'session_ip_changed' : 'session_ip_unbound';
     const rows = await manager.query(
       `UPDATE auth.sessions SET revoked_at = now(), updated_at = now()
-       WHERE id = $1 AND user_id = $2 AND application_id = $3 AND revoked_at IS NULL
+       WHERE id = $1 AND user_id = $2 AND application_id = $3
+         AND deleted_at IS NULL AND revoked_at IS NULL
+         AND EXISTS (
+           SELECT 1 FROM identity.users u
+           WHERE u.id = $2 AND u.deleted_at IS NULL
+         )
        RETURNING id`,
       [input.sessionId, input.userId, input.applicationId],
     ) as Array<{ id: string }>;

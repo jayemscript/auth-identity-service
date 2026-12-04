@@ -7,7 +7,6 @@ import {
 import { DataSource } from 'typeorm';
 import { auth } from '../../../auth/better-auth';
 import { withBetterAuthTransaction } from '../../../common/database';
-import { PolicyResolverService } from '../../policies';
 import { RegistrationResponseDto } from '../dtos';
 import { SecurityRulesService, AuditLogService } from '../../security';
 import { PublishDomainEventService } from '../../events/services';
@@ -19,7 +18,7 @@ export interface RegisterUserInput {
   username?: string;
   phone?: string;
   verifiedEmail?: string;
-  source: 'public_registration' | 'backend_registration';
+  source: 'registration';
   applicationId: string;
   ipAddress?: string;
 }
@@ -52,7 +51,6 @@ function isDuplicateIdentityError(error: unknown): boolean {
 export class RegisterUserService {
   constructor(
     private readonly dataSource: DataSource,
-    private readonly policyResolver: PolicyResolverService,
     private readonly securityRules: SecurityRulesService,
     private readonly auditLog: AuditLogService,
     private readonly publishEvent: PublishDomainEventService,
@@ -68,20 +66,9 @@ export class RegisterUserService {
       throw new ForbiddenException(
         'This app could not be found or is currently unavailable.',
       );
-    const policy = await this.policyResolver.execute(manager, app[0].id);
     if (input.ipAddress)
       await this.securityRules.checkIp(manager, { applicationId: app[0].id, ipAddress: input.ipAddress, operation: 'registration' });
     await this.securityRules.checkEmailDomain(manager, { applicationId: app[0].id, email: input.email });
-    const mode = policy['registration.mode'];
-    const publicRegistration =
-      input.source === 'public_registration' && ['public', 'any'].includes(String(mode));
-    const backendRegistration =
-      input.source === 'backend_registration' && ['any', 'disabled'].includes(String(mode));
-    if (!publicRegistration && !backendRegistration) {
-      throw new ForbiddenException(
-        'Registration is not available for this app. Contact its administrator to request access.',
-      );
-    }
     const verified = input.verifiedEmail?.trim().toLowerCase() === input.email.trim().toLowerCase();
     if (input.verifiedEmail && !verified)
       throw new ForbiddenException('The verified email must match the account email address.');
@@ -91,6 +78,18 @@ export class RegisterUserService {
         body: Record<string, unknown>;
       }) => Promise<{ user: { id: string } }>;
       return await this.dataSource.transaction(async (tx) => {
+        const [existing] = await tx.query(
+          `SELECT id FROM identity.users
+           WHERE lower(email) = $1
+             OR ($2::text IS NOT NULL AND lower(username) = $2)
+           FOR UPDATE`,
+          [input.email.trim().toLowerCase(), input.username?.trim().toLowerCase() ?? null],
+        );
+        if (existing)
+          throw new ConflictException(
+            'An account with this email address or username already exists.',
+          );
+
         const created = await withBetterAuthTransaction(tx, () =>
           signUp({
             body: {
@@ -110,8 +109,10 @@ export class RegisterUserService {
             [created.user.id],
           );
         await tx.query(
-          `INSERT INTO identity.user_configs (id, user_id, creation_source, created_by_application_id)
-           VALUES (gen_random_uuid(), $1, $2, $3)`,
+          `INSERT INTO identity.user_configs
+             (id, user_id, creation_source, created_by_application_id,
+              registration_cleanup_eligible)
+           VALUES (gen_random_uuid(), $1, $2, $3, true)`,
           [created.user.id, input.source, app[0].id],
         );
         await tx.query(
@@ -120,7 +121,7 @@ export class RegisterUserService {
           [
             created.user.id,
             app[0].id,
-            input.source === 'backend_registration' ? 'backend_registration' : 'registration',
+            'registration',
             verified,
           ],
         );
@@ -132,7 +133,7 @@ export class RegisterUserService {
         });
       });
     } catch (error) {
-      if (isDuplicateIdentityError(error))
+      if (error instanceof ConflictException || isDuplicateIdentityError(error))
         throw new ConflictException(
           'An account with this email address or username already exists.',
         );
@@ -151,7 +152,8 @@ export class RegisterUserService {
     const email = input.verifiedEmail.trim().toLowerCase();
     const [verified] = await this.dataSource.transaction(async (tx) => {
       const [user] = await tx.query(
-        `SELECT email::text AS email FROM identity.users WHERE id = $1`,
+        `SELECT email::text AS email FROM identity.users
+         WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`,
         [input.userId],
       );
       if (!user || user.email.trim().toLowerCase() !== email)

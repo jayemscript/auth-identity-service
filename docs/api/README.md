@@ -39,8 +39,7 @@ The supported webhook event names, triggers, and payload fields are listed in [E
 | --- | --- | --- |
 | GET | `/health` | Shared health API key |
 | GET | `/.well-known/jwks.json` | Public signing keys |
-| POST | `/v1/registration/public` | App credential with `users:register` |
-| POST | `/v1/registration/internal` | App credential with `users:create` |
+| POST | `/v1/registration` | App credential with `users:register` or `users:create` |
 | PUT | `/v1/registration/:userId/email-verification` | App credential with `users:verify-email` |
 | POST | `/v1/auth/login` | App credential |
 | POST | `/v1/auth/verify` | App credential |
@@ -50,7 +49,7 @@ The supported webhook event names, triggers, and payload fields are listed in [E
 | GET, DELETE | `/v1/sessions/:sessionId` | App credential and access token |
 | POST | `/v1/app-access/check` | App credential |
 
-Registration modes and per-app email verification are described in [Registration](./01-registration.md). API credentials can be issued and revoked by developers with the Make targets documented in the repository README.
+Per-app email verification is described in [Registration](./01-registration.md). API credentials can be issued and revoked by developers with the Make targets documented in the repository README.
 
 ## Feature notes
 

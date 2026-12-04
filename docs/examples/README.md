@@ -22,7 +22,7 @@ make bootstrap_users SEED_FILE=docs/examples/bootstrap.users.example.json
 
 Existing seeds may keep the `passwordSecret` field temporarily; its value is treated as the literal password and is never looked up as an environment variable. Use `password` in new seed files.
 
-App policy examples use `public` for self-registration, `any` for self-registration and credential-authorized backend account creation, and `disabled` to block self-registration while allowing backend account creation and seed creation. New apps have registration disabled until configured. `account.approval=email_verification` keeps an unverified user's access pending for that app. The consuming backend confirms ownership with the scoped email-verification route before sign-in.
+App policy examples configure app behavior such as session limits and `account.approval`. Account creation requires a credential with `users:register` or `users:create`. `account.approval=email_verification` allows registration while requiring the consuming app to confirm ownership through the scoped email-verification route before sign-in.
 
 Issue another credential when a consuming backend needs additional scopes:
 

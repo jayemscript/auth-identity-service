@@ -49,7 +49,9 @@ export class LoginService {
     );
     if (!appRow) throw new UnauthorizedException('This app could not be found or is currently unavailable.');
     const [knownUser] = await this.dataSource.query(
-      `SELECT id FROM identity.users WHERE lower(email) = $1 OR lower(username) = $1 LIMIT 1`,
+      `SELECT id FROM identity.users
+       WHERE deleted_at IS NULL AND (lower(email) = $1 OR lower(username) = $1)
+       LIMIT 1`,
       [identifier],
     );
     const subject = knownUser?.id ?? identifier;
@@ -109,7 +111,7 @@ export class LoginService {
         'The email, username, or password is incorrect.',
       );
     const [frameworkSession] = await this.dataSource.query(
-      `SELECT id FROM auth.sessions WHERE token = $1`,
+      `SELECT id FROM auth.sessions WHERE token = $1 AND deleted_at IS NULL`,
       [result.token],
     );
     if (!frameworkSession)
@@ -134,6 +136,16 @@ export class LoginService {
           throw new UnauthorizedException(
             'This app could not be found or is currently unavailable.',
           );
+        const [activeUser] = await tx.query(
+          `SELECT id FROM identity.users
+           WHERE id = $1 AND deleted_at IS NULL
+           FOR UPDATE`,
+          [result.user.id],
+        );
+        if (!activeUser)
+          throw new UnauthorizedException(
+            'This account is currently unavailable. Contact the app administrator for help.',
+          );
         const appPolicy = await this.policyResolver.execute(tx, app.id);
         const loginIp = normalizeIpAddress(input.ipAddress);
         if (appPolicy['session.ip_binding'] === 'strict_revoke' && !loginIp)
@@ -141,7 +153,11 @@ export class LoginService {
         await this.loginAttempts.recordSuccess(tx, { applicationId: app.id, identifierHash, userId: result.user.id });
         if (input.deviceId) {
           const recognized = await this.devices.recognize(tx, { applicationId: app.id, userId: result.user.id, deviceId: input.deviceId });
-          await tx.query(`UPDATE auth.sessions SET device_id = $1 WHERE id = $2`, [recognized.deviceId, sessionId]);
+          await tx.query(
+            `UPDATE auth.sessions SET device_id = $1
+             WHERE id = $2 AND deleted_at IS NULL`,
+            [recognized.deviceId, sessionId],
+          );
           if (recognized.isNew) await tx.query(`INSERT INTO security.security_events(application_id,user_id,event_type,severity,details) VALUES ($1,$2,'device.new','info','{}'::jsonb)`, [app.id, result.user.id]);
         }
         const [grant] = await tx.query(
@@ -184,7 +200,9 @@ export class LoginService {
           Number(appPolicy['session.max_concurrent']),
         );
         const [{ count }] = await tx.query(
-          `SELECT count(*)::int AS count FROM auth.sessions WHERE user_id = $1 AND application_id = $2 AND revoked_at IS NULL AND expires_at > now() AND hard_expires_at > now()`,
+          `SELECT count(*)::int AS count FROM auth.sessions
+           WHERE user_id = $1 AND application_id = $2 AND deleted_at IS NULL
+             AND revoked_at IS NULL AND expires_at > now() AND hard_expires_at > now()`,
           [result.user.id, app.id],
         );
         const overflowPolicy = appPolicy['session.overflow_policy'];
@@ -201,7 +219,8 @@ export class LoginService {
             : 'created_at ASC, id ASC';
           const sessions = await tx.query(
             `SELECT id FROM auth.sessions
-             WHERE user_id = $1 AND application_id = $2 AND revoked_at IS NULL
+             WHERE user_id = $1 AND application_id = $2 AND deleted_at IS NULL
+               AND revoked_at IS NULL
                AND expires_at > now() AND hard_expires_at > now()
              ORDER BY ${orderBy} LIMIT $3 FOR UPDATE`,
             [result.user.id, app.id, evictedCount],
@@ -213,7 +232,8 @@ export class LoginService {
             });
           for (const session of sessions) {
             await tx.query(
-              `UPDATE auth.sessions SET revoked_at = now(), updated_at = now() WHERE id = $1`,
+              `UPDATE auth.sessions SET revoked_at = now(), updated_at = now()
+               WHERE id = $1 AND deleted_at IS NULL`,
               [session.id],
             );
             await this.auditLog.execute(tx, {
@@ -244,10 +264,18 @@ export class LoginService {
             hardExpiry.getTime(),
           ),
         );
-        await tx.query(
-          `UPDATE auth.sessions SET application_id = $1, expires_at = $2, hard_expires_at = $3, ip_address = $4 WHERE id = $5`,
+        const updatedSession = await tx.query(
+          `UPDATE auth.sessions
+           SET application_id = $1, expires_at = $2, hard_expires_at = $3,
+             ip_address = $4
+           WHERE id = $5 AND deleted_at IS NULL
+           RETURNING id`,
           [app.id, resolvedIdleExpiry, hardExpiry, loginIp, sessionId],
         );
+        if (!updatedSession.length)
+          throw new UnauthorizedException(
+            'This session is no longer active. Please sign in again.',
+          );
         await this.auditLog.execute(tx, { applicationId: app.id, targetUserId: result.user.id, action: 'session.created', changes: { sessionId } });
         await this.publishEvent.execute(tx, { applicationId: app.id, eventType: 'session.created', aggregateType: 'session', aggregateId: sessionId, payload: { sessionId, userId: result.user.id } });
         const now = Math.floor(Date.now() / 1000);
@@ -267,11 +295,26 @@ export class LoginService {
           accessTokenExpiresAt: new Date(accessExpiresAt * 1000).toISOString(),
           refreshTokenExpiresAt: resolvedIdleExpiry.toISOString(),
         });
+        const markedFirstLogin = await tx.query(
+          `UPDATE identity.users
+           SET first_login_at = COALESCE(first_login_at, now())
+           WHERE id = $1 AND deleted_at IS NULL
+           RETURNING id`,
+          [result.user.id],
+        );
+        if (!markedFirstLogin.length)
+          throw new UnauthorizedException(
+            'This account is currently unavailable. Contact the app administrator for help.',
+          );
       });
     } catch (error) {
-      await this.dataSource.query(`DELETE FROM auth.sessions WHERE id = $1`, [
-        sessionId,
-      ]);
+      await this.dataSource.query(
+        `UPDATE auth.sessions
+         SET deleted_at = now(), revoked_at = COALESCE(revoked_at, now()),
+           updated_at = now()
+         WHERE id = $1 AND deleted_at IS NULL`,
+        [sessionId],
+      );
       throw error;
     }
 

@@ -18,7 +18,7 @@ describe('authentication, tokens, and JWKS', () => {
     user = withVerifiedEmail(uniqueUser('auth'));
     trackUserEmail(user.email);
     await api()
-      .post('/v1/registration/public')
+      .post('/v1/registration')
       .set(appHeaders(config.publicAppSlug))
       .send(user)
       .expect(201);

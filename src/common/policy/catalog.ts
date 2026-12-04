@@ -13,19 +13,6 @@ export const POLICY_DEFINITIONS: readonly PolicyDefinition[] = [
   // Runtime status notes describe behavior currently enforced by services.
   // Keep availability and runtime support separate as policies are implemented.
   {
-    key: 'registration.mode',
-    // Public enables self-registration. Any also permits backend account creation.
-    valueType: 'string',
-    scope: 'application',
-    defaultValue: 'disabled',
-    availability: 'available',
-    allowedValues: [
-      'public',
-      'any',
-      'disabled',
-    ],
-  },
-  {
     key: 'account.approval',
     // Email verification is enforced per app grant before issuing authentication tokens.
     valueType: 'string',

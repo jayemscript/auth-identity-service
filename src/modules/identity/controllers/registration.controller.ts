@@ -13,7 +13,10 @@ import { ApiKeyGuard } from '../../auth/guards/api-key.guard';
 import { RegisterUserService } from '../services/register-user.service';
 import { RegisterUserDto, VerifyRegistrationEmailDto } from '../dtos';
 import { successResponse } from '../../../common';
-import { RequireAppScopes } from '../../../common/security';
+import {
+  RequireAnyAppScopes,
+  RequireAppScopes,
+} from '../../../common/security';
 
 type RegistrationRequest = Request & {
   applicationCredential?: {
@@ -28,39 +31,20 @@ type RegistrationRequest = Request & {
 export class RegistrationController {
   constructor(private readonly registerUser: RegisterUserService) {}
 
-  @Post('public')
-  @RequireAppScopes('users:register')
-  async registerPublic(
+  @Post()
+  @RequireAnyAppScopes('users:register', 'users:create')
+  async register(
     @Body() body: RegisterUserDto,
     @Req() request: RegistrationRequest,
   ) {
     this.assertEmailVerificationScope(request, body.verifiedEmail);
     const result = await this.registerUser.execute({
       ...body,
-      source: 'public_registration',
+      source: 'registration',
       applicationId: request.applicationCredential?.appId ?? '',
       ipAddress: request.ip,
     });
-    return successResponse(
-      'Your account was created. You can now sign in to this app.',
-      result,
-    );
-  }
-
-  @Post('internal')
-  @RequireAppScopes('users:create')
-  async registerInternal(
-    @Body() body: RegisterUserDto,
-    @Req() request: RegistrationRequest,
-  ) {
-    this.assertEmailVerificationScope(request, body.verifiedEmail);
-    const result = await this.registerUser.execute({
-      ...body,
-      source: 'backend_registration',
-      applicationId: request.applicationCredential?.appId ?? '',
-      ipAddress: request.ip,
-    });
-    return successResponse('The account was created successfully.', result);
+    return successResponse('Your account was created.', result);
   }
 
   @Put(':userId/email-verification')

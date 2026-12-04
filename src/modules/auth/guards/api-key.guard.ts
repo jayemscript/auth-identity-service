@@ -13,7 +13,9 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { Reflector } from '@nestjs/core';
 import { verifyApiKey } from '../../../common/security';
 import {
+  APP_ANY_SCOPES,
   APP_SCOPES,
+  hasAnyRequiredScope,
   hasRequiredScopes,
 } from '../../../common/security/app-scopes';
 import {
@@ -107,13 +109,23 @@ export class ApiKeyGuard implements CanActivate {
         'The API credential is invalid, expired, revoked, or is not issued for this app.',
       );
 
-    const requiredScopes = this.reflector.getAllAndOverride<string[]>(
+    const configuredRequiredScopes = this.reflector.getAllAndOverride<string[]>(
       APP_SCOPES,
       [context.getHandler(), context.getClass()],
-    ) ?? ['auth:use'];
+    );
+    const anyRequiredScopes = this.reflector.getAllAndOverride<string[]>(
+      APP_ANY_SCOPES,
+      [context.getHandler(), context.getClass()],
+    ) ?? [];
+    const requiredScopes = configuredRequiredScopes ??
+      (anyRequiredScopes.length > 0 ? [] : ['auth:use']);
     const scopes = credential.scopes as string[];
     const override = request.rateLimitOverride;
-    if (!hasRequiredScopes(scopes, requiredScopes))
+    if (
+      !hasRequiredScopes(scopes, requiredScopes) ||
+      (anyRequiredScopes.length > 0 &&
+        !hasAnyRequiredScope(scopes, anyRequiredScopes))
+    )
       throw new ForbiddenException(
         'This API credential does not have permission to use this operation.',
       );

@@ -1,12 +1,12 @@
 # Registration
 
-Both registration routes create an identity and grant access to the app identified by `X-App-Id`. The app’s `registration.mode` policy controls the routes. `public` allows self-registration. `any` allows self-registration and backend account creation. `disabled` blocks self-registration while permitting backend account creation and database seeding. New apps default to `disabled`.
+`POST {{baseUrl}}/v1/registration` creates an identity and an active grant for the app identified by `X-App-Id`. The app credential must include either `users:register` or `users:create`. The shared `API_KEY` fallback is also accepted.
 
-`account.approval` is app-scoped. `auto_approve` permits login after account creation, including when `email_verified` is false. `email_verification` blocks login for that app until its app grant is marked verified. A consuming backend verifies ownership and submits confirmation with a credential scoped for `users:verify-email`.
+`account.approval` is app-scoped and controls sign-in after registration. `auto_approve` permits login without email proof. `email_verification` allows account creation but blocks login in that app until its grant is verified. A consuming backend verifies ownership and submits confirmation with a credential scoped for `users:verify-email`.
 
-## Public registration
+## Create an account
 
-`POST {{baseUrl}}/v1/registration/public`
+`POST {{baseUrl}}/v1/registration`
 
 Headers: `X-API-Key: {{apiKey}}`, `X-App-Id: {{appSlug}}`, `Content-Type: application/json`.
 
@@ -28,20 +28,16 @@ Example response:
 
 ```json
 {
-  "message": "Your account was created. You can now sign in to this app.",
+  "message": "Your account was created.",
   "data": { "userId": "f3e9c2f0-7f6d-4db5-ae3d-31ce9bd83b5a" }
 }
 ```
 
 For apps using `email_verification`, sign-in remains blocked until that app’s grant is confirmed, even though registration succeeded.
 
-## Backend account creation
+If the backend has already verified the address, it may include `verifiedEmail`. Its credential must also include `users:verify-email`, and the normalized address must match the submitted email. Otherwise confirm verification after registration using the route below. A proof supplied for one app does not verify the user’s grants in other apps.
 
-`POST {{baseUrl}}/v1/registration/internal`
-
-Use the same JSON body as public registration. The app credential must include `users:create`. This endpoint does not use a user session or service-level role. The app must use registration mode `any` or `disabled`. `public` and an unset mode reject this route.
-
-If the app requires email verification, omit `verifiedEmail` to create a pending account and confirm it after the backend completes its ownership check. Inline proof is also accepted when the credential has `users:verify-email` and the normalized address matches. IP and email-domain rules also apply to this route.
+App-scoped registration IP and email-domain rules are checked before an account is created. A denied network or email domain returns `403 Forbidden` with the matching rule code.
 
 ## Confirm email ownership
 

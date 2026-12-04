@@ -17,7 +17,7 @@ const registrationFields = [
 
 export const metadata: Metadata = {
   title: "Identity API",
-  description: "Register accounts and confirm email proof for a specific app.",
+  description: "Register accounts, confirm app-scoped email proof, and check app access.",
 };
 
 export default function IdentityApiPage() {
@@ -32,18 +32,18 @@ export default function IdentityApiPage() {
           <p>The service trims the name and phone, trims and lowercases email and username, and trims and lowercases verifiedEmail before checking it against the account email. Passwords are passed as supplied and are not lowercased or trimmed. These changes do not alter the JSON property names.</p>
         </Callout>
         <Callout title="Registration and sign-in flow">
-          <p>Use public registration when the app allows self-registration, or internal registration from a trusted backend credential when the app allows backend-created accounts. If the app requires email verification, first verify ownership through the consuming app and call the email-verification route. Then use the Auth login endpoint. Pass the returned userId to the app-access check when you need to confirm a grant.</p>
-          <p className="mt-2">Registration can create an unverified account. When an app requires email verification, sign-in waits until that app's grant has verified proof.</p>
+          <p>Registration always creates an account and an active grant for the app in <code>X-App-Id</code>. The app's <code>account.approval</code> policy controls sign-in. <code>auto_approve</code> allows sign-in without email proof. <code>email_verification</code> waits for this app's grant to be verified. Then use Auth login. Pass the returned userId to the app-access check when you need to confirm a grant.</p>
+          <p className="mt-2">Use a credential with <code>users:register</code> or <code>users:create</code>. A consuming backend may include <code>verifiedEmail</code> after verifying ownership, or confirm the app grant through the email-verification route.</p>
           <p className="mt-2"><Link className="underline decoration-primary/50 underline-offset-4 hover:text-foreground" href="/docs/api/identity/app-access">Continue to the app-access check →</Link></p>
         </Callout>
 
         <ApiEndpoint
-          id="registration-public"
+          id="registration"
           method="POST"
-          path="/v1/registration/public"
-          title="Register through the app"
-          summary="Create an account and an active grant for this app. Public registration is allowed when registration.mode is public or any."
-          authorization="App credential with users:register, or the shared API_KEY fallback."
+          path="/v1/registration"
+          title="Register an account"
+          summary="Create an account and an active grant for this app. The app's account.approval policy determines whether sign-in requires email proof."
+          authorization="App credential with users:register or users:create, or the shared API_KEY fallback."
           request="JSON body. Add verifiedEmail only when this backend has already confirmed ownership and its credential has the additional scope."
           requestExample={`{
   "name": "Sam Example",
@@ -55,40 +55,12 @@ export default function IdentityApiPage() {
           requestFields={registrationFields}
           responseStatus={201}
           response={`{
-  "message": "Your account was created. You can now sign in to this app.",
+  "message": "Your account was created.",
   "data": { "userId": "user-id" }
 }`}
-          errors={["400 · A required field, email, username, or password is invalid.", "401 · The app credential is missing or invalid.", "403 · The credential lacks users:register, the app does not allow public registration, or supplied verifiedEmail does not match email or is out of scope.", "409 · The email or username already exists.", "422 · The account could not be created.", "429 · The shared rate limit was reached."]}
+          errors={["400 · A required field, email, username, or password is invalid.", "401 · The app credential is missing or invalid.", "403 · The credential lacks both registration scopes, the app is unavailable, or supplied verifiedEmail does not match email or is out of scope.", "409 · The email or username already exists.", "422 · The account could not be created.", "429 · The shared rate limit was reached."]}
           rateLimit={defaultLimit}
-          curl={`curl --request POST 'http://localhost:7000/v1/registration/public' \\
-  ${appHeaders} \\
-  --data '{"name":"Sam Example","email":"sam@example.com","password":"replace-with-password","username":"sam_example","phone":"+1-555-0100"}'`}
-        />
-
-        <ApiEndpoint
-          id="registration-internal"
-          method="POST"
-          path="/v1/registration/internal"
-          title="Create an account from a trusted backend"
-          summary="Create an account and active grant from a consuming app's backend. This route is allowed when registration.mode is any or disabled."
-          authorization="App credential with users:create. The shared API_KEY fallback also works."
-          request="JSON body. Add verifiedEmail only when this backend has already confirmed ownership and its credential has the additional scope."
-          requestExample={`{
-  "name": "Sam Example",
-  "email": "sam@example.com",
-  "password": "replace-with-password",
-  "username": "sam_example",
-  "phone": "+1-555-0100"
-}`}
-          requestFields={registrationFields}
-          responseStatus={201}
-          response={`{
-  "message": "The account was created successfully.",
-  "data": { "userId": "user-id" }
-}`}
-          errors={["400 · A required field, email, username, or password is invalid.", "401 · The app credential is missing or invalid.", "403 · The credential lacks users:create, the app does not allow backend registration, or supplied verifiedEmail is invalid or out of scope.", "409 · The email or username already exists.", "422 · The account could not be created.", "429 · The shared rate limit was reached."]}
-          rateLimit={defaultLimit}
-          curl={`curl --request POST 'http://localhost:7000/v1/registration/internal' \\
+          curl={`curl --request POST 'http://localhost:7000/v1/registration' \\
   ${appHeaders} \\
   --data '{"name":"Sam Example","email":"sam@example.com","password":"replace-with-password","username":"sam_example","phone":"+1-555-0100"}'`}
         />

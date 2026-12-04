@@ -60,10 +60,13 @@ export class UserSessionGuard implements CanActivate {
     try {
       [session] = await this.dataSource.query(
         `SELECT s.user_id AS user_id, s.application_id, s.ip_address, a.slug, g.email_verified_at
-         FROM auth.sessions s JOIN apps.applications a ON a.id = s.application_id
+         FROM auth.sessions s
+         JOIN identity.users u ON u.id = s.user_id AND u.deleted_at IS NULL
+         JOIN apps.applications a ON a.id = s.application_id
          JOIN identity.user_configs c ON c.user_id = s.user_id
          JOIN identity.user_application_access g ON g.user_id = s.user_id AND g.application_id = a.id
-         WHERE s.id = $1 AND s.user_id = $2 AND s.revoked_at IS NULL AND s.expires_at > now()
+         WHERE s.id = $1 AND s.user_id = $2 AND s.deleted_at IS NULL
+         AND s.revoked_at IS NULL AND s.expires_at > now()
          AND s.hard_expires_at > now() AND a.status = 'active'
          AND c.status = 'active' AND (NOT c.is_banned OR c.ban_expires_at <= now())
          AND g.status = 'active'`,

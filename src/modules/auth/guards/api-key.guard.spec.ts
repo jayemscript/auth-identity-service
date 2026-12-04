@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import { Reflector } from '@nestjs/core';
 import { DataSource } from 'typeorm';
 import { RateLimitService } from '../../rate-limiter/rate-limit.service';
+import { APP_ANY_SCOPES, APP_SCOPES } from '../../../common/security/app-scopes';
 import { ApiKeyGuard } from './api-key.guard';
 
 describe('ApiKeyGuard', () => {
@@ -131,6 +132,33 @@ describe('ApiKeyGuard', () => {
 
     await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
       ForbiddenException,
+    );
+  });
+
+  it('accepts any configured operation scope without also requiring auth:use', async () => {
+    const secret = 'app-credential-secret';
+    dataSource.query = jest.fn().mockResolvedValue([
+      {
+        secret_hash: createHash('sha256').update(secret).digest('hex'),
+        expires_at: null,
+        revoked_at: null,
+        app_id: 'app-id',
+        scopes: ['users:create'],
+      },
+    ]);
+    reflector.getAllAndOverride = jest.fn((key: string) => {
+      if (key === APP_SCOPES) return undefined;
+      if (key === APP_ANY_SCOPES) return ['users:register', 'users:create'];
+      return undefined;
+    }) as unknown as Reflector['getAllAndOverride'];
+    const { context, request } = createContext({
+      'x-api-key': `credential-id.${secret}`,
+      'x-app-id': 'public-app',
+    });
+
+    await expect(guard.canActivate(context)).resolves.toBe(true);
+    expect(request['applicationCredential']).toEqual(
+      expect.objectContaining({ scopes: ['users:create'] }),
     );
   });
 

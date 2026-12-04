@@ -23,8 +23,6 @@ export interface E2EConfig {
   securityAppSlug: string;
   lockoutAppSlug: string;
   eventAppSlug: string;
-  anyRegistrationAppSlug: string;
-  disabledRegistrationAppSlug: string;
   verificationAppSlug: string;
   verificationAlternateAppSlug: string;
 }
@@ -122,14 +120,14 @@ export function parseAndValidateEnv(content: string, envFile = '.env'): E2EConfi
     securityAppSlug: `e2e-security-${runTag}`,
     lockoutAppSlug: `e2e-lockout-${runTag}`,
     eventAppSlug: `e2e-events-${runTag}`,
-    anyRegistrationAppSlug: `e2e-registration-any-${runTag}`,
-    disabledRegistrationAppSlug: `e2e-registration-disabled-${runTag}`,
     verificationAppSlug: `e2e-verification-${runTag}`,
     verificationAlternateAppSlug: `e2e-verification-alt-${runTag}`,
   };
 }
 
-export function readE2EConfig(envFile = resolve(process.cwd(), '.env')): E2EConfig {
+export function readE2EConfig(
+  envFile = resolve(process.env.E2E_ENV_FILE ?? '.env'),
+): E2EConfig {
   let contents: string;
   try {
     contents = readFileSync(envFile, 'utf8');
@@ -141,7 +139,7 @@ export function readE2EConfig(envFile = resolve(process.cwd(), '.env')): E2EConf
   return parseAndValidateEnv(contents, envFile);
 }
 
-export type CredentialProfile = 'full' | 'limited' | 'registration';
+export type CredentialProfile = 'full' | 'limited' | 'registration' | 'create';
 
 export function credentialFor(
   config: E2EConfig,
@@ -173,3 +171,4 @@ export const E2E_SCOPES = [
 ];
 
 export const E2E_REGISTRATION_SCOPES = ['auth:login', 'users:register'];
+export const E2E_CREATE_SCOPES = ['auth:login', 'users:create'];

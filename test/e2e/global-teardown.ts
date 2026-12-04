@@ -9,8 +9,6 @@ async function teardown(): Promise<void> {
     config.securityAppSlug,
     config.lockoutAppSlug,
     config.eventAppSlug,
-    config.anyRegistrationAppSlug,
-    config.disabledRegistrationAppSlug,
     config.verificationAppSlug,
     config.verificationAlternateAppSlug,
   ]);
@@ -18,8 +16,6 @@ async function teardown(): Promise<void> {
     config.securityAppSlug,
     config.lockoutAppSlug,
     config.eventAppSlug,
-    config.anyRegistrationAppSlug,
-    config.disabledRegistrationAppSlug,
     config.verificationAppSlug,
     config.verificationAlternateAppSlug,
   ];
@@ -106,6 +102,7 @@ async function teardown(): Promise<void> {
         credentialFor(config, slug, 'full').id,
         credentialFor(config, slug, 'limited').id,
         credentialFor(config, slug, 'registration').id,
+        credentialFor(config, slug, 'create').id,
       ]);
       await client.query(
         `DELETE FROM apps.application_credentials WHERE id = ANY($1::text[])`,

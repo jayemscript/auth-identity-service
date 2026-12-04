@@ -1,11 +1,10 @@
-import { ForbiddenException } from '@nestjs/common';
+import { ConflictException, ForbiddenException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 jest.mock('../../../auth/better-auth', () => ({
   auth: { api: { signUpEmail: jest.fn() } },
 }));
 import { auth } from '../../../auth/better-auth';
 import { RegisterUserService } from './register-user.service';
-import { PolicyResolverService } from '../../policies';
 
 describe('RegisterUserService', () => {
   const query = jest.fn();
@@ -17,7 +16,6 @@ describe('RegisterUserService', () => {
         callback({ query: transactionQuery }),
     ),
   };
-  const policy = { execute: jest.fn() };
   const securityRules = { checkIp: jest.fn(), checkEmailDomain: jest.fn() };
   const auditLog = { execute: jest.fn() };
   const publishEvent = { execute: jest.fn() };
@@ -28,65 +26,16 @@ describe('RegisterUserService', () => {
     jest.clearAllMocks();
     query.mockReset().mockResolvedValue([{ id: 'app-1', status: 'active' }]);
     transactionQuery.mockReset().mockResolvedValue([]);
-    policy.execute.mockReset().mockResolvedValue({
-      'registration.mode': 'public',
-    });
     signUp = auth.api.signUpEmail as unknown as jest.Mock;
     service = new RegisterUserService(
       dataSource as unknown as DataSource,
-      policy as unknown as PolicyResolverService,
       securityRules as never,
       auditLog as never,
       publishEvent as never,
     );
   });
 
-  it('rejects disabled public registration before creating an identity', async () => {
-    policy.execute.mockResolvedValueOnce({ 'registration.mode': 'disabled' });
-
-    await expect(
-      service.execute({
-        name: 'User',
-        email: 'user@example.com',
-        password: 'long-password',
-        source: 'public_registration',
-        applicationId: 'app-1',
-      }),
-    ).rejects.toBeInstanceOf(ForbiddenException);
-    expect(signUp).not.toHaveBeenCalled();
-    expect(dataSource.transaction).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    ['public', 'public_registration', true],
-    ['any', 'public_registration', true],
-    ['any', 'backend_registration', true],
-    ['disabled', 'backend_registration', true],
-    ['public', 'backend_registration', false],
-    ['disabled', 'public_registration', false],
-  ] as const)(
-    'applies registration mode %s to %s',
-    async (mode, source, allowed) => {
-      policy.execute.mockResolvedValueOnce({ 'registration.mode': mode });
-      signUp.mockResolvedValueOnce({ user: { id: 'user-1' } });
-
-      const result = service.execute({
-        name: 'User',
-        email: 'user@example.com',
-        password: 'long-password',
-        source,
-        applicationId: 'app-1',
-      });
-
-      if (allowed) {
-        await expect(result).resolves.toEqual({ userId: 'user-1' });
-      } else {
-        await expect(result).rejects.toBeInstanceOf(ForbiddenException);
-      }
-    },
-  );
-
-  it('stores a user and an unverified app grant without email proof', async () => {
+  it('creates a registration account and an unverified app grant without email proof', async () => {
     signUp.mockResolvedValueOnce({ user: { id: 'user-1' } });
 
     await expect(
@@ -94,7 +43,7 @@ describe('RegisterUserService', () => {
         name: 'User',
         email: ' USER@example.com ',
         password: 'long-password',
-        source: 'public_registration',
+        source: 'registration',
         applicationId: 'app-1',
       }),
     ).resolves.toEqual({ userId: 'user-1' });
@@ -102,6 +51,17 @@ describe('RegisterUserService', () => {
       expect.stringContaining('email_verified_at'),
       ['user-1', 'app-1', 'registration', false],
     );
+    expect(transactionQuery).toHaveBeenCalledWith(
+      expect.stringContaining('SELECT id FROM identity.users'),
+      ['user@example.com', null],
+    );
+    expect(transactionQuery).toHaveBeenCalledWith(
+      expect.stringContaining('registration_cleanup_eligible'),
+      ['user-1', 'registration', 'app-1'],
+    );
+    expect(signUp).toHaveBeenCalledWith(expect.objectContaining({
+      body: expect.objectContaining({ email: 'user@example.com' }),
+    }));
   });
 
   it('accepts proof only when it matches the account email', async () => {
@@ -110,11 +70,26 @@ describe('RegisterUserService', () => {
         name: 'User',
         email: 'user@example.com',
         password: 'long-password',
-        source: 'public_registration',
+        source: 'registration',
         applicationId: 'app-1',
         verifiedEmail: 'other@example.com',
       }),
     ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(signUp).not.toHaveBeenCalled();
+  });
+
+  it('returns a conflict when registration matches an existing or archived identity', async () => {
+    transactionQuery.mockResolvedValueOnce([{ id: 'existing-user' }]);
+
+    await expect(
+      service.execute({
+        name: 'User',
+        email: 'user@example.com',
+        password: 'long-password',
+        source: 'registration',
+        applicationId: 'app-1',
+      }),
+    ).rejects.toBeInstanceOf(ConflictException);
     expect(signUp).not.toHaveBeenCalled();
   });
 });

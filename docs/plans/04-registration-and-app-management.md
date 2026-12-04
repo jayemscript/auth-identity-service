@@ -2,9 +2,9 @@
 
 ## Registration
 
-- `POST /v1/registration/public` uses the app's `registration.mode`. `public` and `any` allow self-registration. Create the Better Auth identity and one app grant atomically.
-- `POST /v1/registration/internal` requires an app credential with `users:create`. Modes `any` and `disabled` allow this route. The consuming backend handles its own RBAC decision; the identity service does not check user roles.
-- `auto_approve` allows login after creation, even when the email is unverified. `email_verification` requires confirmation on the app grant before login. Registration without proof can create a pending app grant. The consuming backend confirms ownership with `PUT /v1/registration/{userId}/email-verification` and a credential scoped `users:verify-email`. Verification is scoped to that app and requires an active grant and a normalized matching email. Inline `verifiedEmail` proof uses the same scope and checks.
+- `POST /v1/registration` creates the Better Auth identity and app grant atomically. It accepts `users:register` or `users:create`; the consuming backend handles its own RBAC decision.
+- `account.approval=auto_approve` allows login after creation without email proof. `email_verification` requires confirmation on the app grant before login. A consuming backend confirms ownership with `PUT /v1/registration/{userId}/email-verification` and a credential scoped `users:verify-email`. Verification is scoped to that app and requires an active grant and a normalized matching email. Inline `verifiedEmail` proof uses the same scope and checks.
+- Accounts created through this endpoint that have never signed in are soft-deleted after one year. Existing and CLI-seeded accounts are not eligible for this cleanup.
 - Registration and user bootstrap grant access only to the specified app slugs. Existing identities require an explicit grant for each additional app. Duplicate identity attempts return `409` and create no extra grant.
 
 ## App access and credentials
