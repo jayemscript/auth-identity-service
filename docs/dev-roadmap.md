@@ -1,6 +1,6 @@
 # Identity Service: Development Roadmap
 
-> This roadmap predates the current app-owned policy and scoped credential design. Its SuperAdmin, project-settings, and admin-dashboard tasks are historical proposals and are not current implementation goals. See `docs/plans/` and the repository README for current behavior.
+> This roadmap predates the current app-owned policy and scoped credential design. Its SuperAdmin, project-settings, admin-dashboard, and messaging/email-delivery tasks are historical proposals and are not current implementation goals. Consuming apps handle their own email delivery. See `docs/plans/` and the repository README for current behavior.
 
 Build in small phases. Each phase ends with a gate: every test passes and every verify item is checked before the next phase starts. Estimates assume one developer working full time.
 

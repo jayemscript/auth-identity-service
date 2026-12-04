@@ -15,7 +15,6 @@ import { AuthSession, Verification } from './modules/auth/entities';
 import { Accounts } from './modules/identity/entities';
 import { HealthModule } from './modules/health';
 import { ChallengesModule } from './modules/challenges';
-import { MessagingModule } from './modules/messaging';
 import { SchedulerModule } from './modules/scheduler';
 import { RateLimiterModule } from './modules/rate-limiter/rate-limiter.module';
 
@@ -57,7 +56,6 @@ import { RateLimiterModule } from './modules/rate-limiter/rate-limiter.module';
     IdentityModule,
     HealthModule,
     ChallengesModule,
-    MessagingModule,
     SchedulerModule,
     RateLimiterModule,
   ],
