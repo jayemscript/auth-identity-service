@@ -7,6 +7,7 @@ import type { Request } from 'express';
 import { createHash } from 'node:crypto';
 import { Reflector } from '@nestjs/core';
 import { DataSource } from 'typeorm';
+import { RateLimitService } from '../../rate-limiter/rate-limit.service';
 import { ApiKeyGuard } from './api-key.guard';
 
 describe('ApiKeyGuard', () => {
@@ -15,26 +16,47 @@ describe('ApiKeyGuard', () => {
   const reflector = {
     getAllAndOverride: jest.fn(),
   } as unknown as Reflector;
+  const rateLimitService = {
+    consume: jest.fn(),
+  } as unknown as RateLimitService;
   let guard: ApiKeyGuard;
 
-  function createContext(headers: Record<string, string>) {
+  function createContext(
+    headers: Record<string, string>,
+    rateLimitOverride?: number,
+  ) {
     const request = {
+      method: 'POST',
+      path: '/v1/auth/login',
+      baseUrl: '',
+      route: { path: '/v1/auth/login' },
+      ip: '192.0.2.10',
+      socket: { remoteAddress: '192.0.2.10' },
       header: (name: string) => headers[name.toLowerCase()],
+      rateLimitOverride,
     } as unknown as Request;
+    const response = { setHeader: jest.fn() };
     const context = {
-      switchToHttp: () => ({ getRequest: () => request }),
+      switchToHttp: () => ({
+        getRequest: () => request,
+        getResponse: () => response,
+      }),
       getHandler: () => ApiKeyGuard.prototype.canActivate,
       getClass: () => ApiKeyGuard,
     } as unknown as ExecutionContext;
 
-    return { context, request };
+    return { context, request, response };
   }
 
   beforeEach(() => {
     process.env.API_KEY = 'service-test-key';
     dataSource.query = jest.fn();
     reflector.getAllAndOverride = jest.fn();
-    guard = new ApiKeyGuard(dataSource, reflector);
+    rateLimitService.consume = jest.fn().mockResolvedValue({
+      allowed: true,
+      retryAfterSeconds: 60,
+    });
+    guard = new ApiKeyGuard(dataSource, reflector, rateLimitService);
   });
 
   afterAll(() => {
@@ -75,6 +97,21 @@ describe('ApiKeyGuard', () => {
     );
   });
 
+  it('does not allow the shared service key to set an app limit', async () => {
+    const { context } = createContext(
+      {
+        'x-api-key': 'service-test-key',
+        'x-app-id': 'public-app',
+      },
+      150,
+    );
+
+    await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    expect(dataSource.query).not.toHaveBeenCalled();
+  });
+
   it('continues to enforce scopes on app credentials', async () => {
     const secret = 'app-credential-secret';
     dataSource.query = jest.fn().mockResolvedValue([
@@ -94,6 +131,59 @@ describe('ApiKeyGuard', () => {
 
     await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
       ForbiddenException,
+    );
+  });
+
+  it('requires rate-limit:override before applying a custom limit', async () => {
+    const secret = 'app-credential-secret';
+    dataSource.query = jest.fn().mockResolvedValue([
+      {
+        secret_hash: createHash('sha256').update(secret).digest('hex'),
+        expires_at: null,
+        revoked_at: null,
+        app_id: 'app-id',
+        scopes: ['auth:login'],
+      },
+    ]);
+    reflector.getAllAndOverride = jest.fn().mockReturnValue(['auth:login']);
+    const { context } = createContext(
+      {
+        'x-api-key': `credential-id.${secret}`,
+        'x-app-id': 'public-app',
+      },
+      150,
+    );
+
+    await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    expect(rateLimitService.consume).not.toHaveBeenCalled();
+  });
+
+  it('applies an authorized app override to the existing route counter', async () => {
+    const secret = 'app-credential-secret';
+    dataSource.query = jest.fn().mockResolvedValue([
+      {
+        secret_hash: createHash('sha256').update(secret).digest('hex'),
+        expires_at: null,
+        revoked_at: null,
+        app_id: 'app-id',
+        scopes: ['auth:login', 'rate-limit:override'],
+      },
+    ]);
+    reflector.getAllAndOverride = jest.fn().mockReturnValue(['auth:login']);
+    const { context } = createContext(
+      {
+        'x-api-key': `credential-id.${secret}`,
+        'x-app-id': 'public-app',
+      },
+      150,
+    );
+
+    await expect(guard.canActivate(context)).resolves.toBe(true);
+    expect(rateLimitService.consume).toHaveBeenCalledWith(
+      expect.stringContaining('app:app-id:'),
+      150,
     );
   });
 });

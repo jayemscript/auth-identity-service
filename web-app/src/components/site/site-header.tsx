@@ -28,6 +28,8 @@ const guides = [
   { title: "Authentication", href: "/docs/authentication" },
   { title: "App credentials", href: "/docs/app-credentials" },
   { title: "Database design", href: "/docs/database" },
+  { title: "Rate limiting", href: "/docs/rate-limiting" },
+  { title: "Scheduled runs", href: "/docs/scheduled-runs" },
 ];
 
 const repository = [

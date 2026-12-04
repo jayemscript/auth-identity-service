@@ -2,10 +2,12 @@ import {
   CanActivate,
   ExecutionContext,
   ForbiddenException,
+  HttpException,
+  HttpStatus,
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
-import { Request } from 'express';
+import type { Request, Response } from 'express';
 import { DataSource } from 'typeorm';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { Reflector } from '@nestjs/core';
@@ -14,16 +16,25 @@ import {
   APP_SCOPES,
   hasRequiredScopes,
 } from '../../../common/security/app-scopes';
+import {
+  DEFAULT_ROUTE_LIMIT,
+  RATE_LIMIT_OVERRIDE_SCOPE,
+} from '../../rate-limiter/rate-limit.constants';
+import { routeLimitKey } from '../../rate-limiter/rate-limit-key';
+import { RateLimitService } from '../../rate-limiter/rate-limit.service';
+
+type RateLimitedRequest = Request & { rateLimitOverride?: number };
 
 @Injectable()
 export class ApiKeyGuard implements CanActivate {
   constructor(
     private readonly dataSource: DataSource,
     private readonly reflector: Reflector,
+    private readonly rateLimitService: RateLimitService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const request = context.switchToHttp().getRequest<Request>();
+    const request = context.switchToHttp().getRequest<RateLimitedRequest>();
     const supplied = request.header('x-api-key') ?? '';
     const slug = request.header('x-app-id');
     if (!slug)
@@ -32,6 +43,11 @@ export class ApiKeyGuard implements CanActivate {
       );
 
     if (verifyApiKey(process.env.API_KEY ?? '', supplied)) {
+      if (request.rateLimitOverride !== undefined)
+        throw new ForbiddenException(
+          'The service API key cannot override an app rate limit. Use an app credential with the rate-limit:override scope.',
+        );
+
       const [application] = await this.dataSource.query(
         `SELECT id FROM apps.applications
          WHERE slug = $1 AND status = 'active'`,
@@ -48,6 +64,12 @@ export class ApiKeyGuard implements CanActivate {
         scopes: [],
         serviceKey: true,
       };
+      await this.enforceRouteLimit(
+        request,
+        context.switchToHttp().getResponse<Response>(),
+        application.id,
+        DEFAULT_ROUTE_LIMIT,
+      );
       return true;
     }
 
@@ -90,11 +112,41 @@ export class ApiKeyGuard implements CanActivate {
       [context.getHandler(), context.getClass()],
     ) ?? ['auth:use'];
     const scopes = credential.scopes as string[];
+    const override = request.rateLimitOverride;
     if (!hasRequiredScopes(scopes, requiredScopes))
       throw new ForbiddenException(
         'This API credential does not have permission to use this operation.',
       );
+    if (override !== undefined && !scopes.includes(RATE_LIMIT_OVERRIDE_SCOPE))
+      throw new ForbiddenException(
+        'This API credential needs the rate-limit:override scope to set a custom limit.',
+      );
     request['applicationCredential'] = { id: credentialId, appId: credential.app_id, scopes };
+    await this.enforceRouteLimit(
+      request,
+      context.switchToHttp().getResponse<Response>(),
+      credential.app_id,
+      override ?? DEFAULT_ROUTE_LIMIT,
+    );
     return true;
+  }
+
+  private async enforceRouteLimit(
+    request: Request,
+    response: Response,
+    appId: string,
+    limit: number,
+  ): Promise<void> {
+    const result = await this.rateLimitService.consume(
+      routeLimitKey(request, appId),
+      limit,
+    );
+    if (result.allowed) return;
+
+    response.setHeader('Retry-After', String(result.retryAfterSeconds));
+    throw new HttpException(
+      'Too many requests. Please wait before trying again.',
+      HttpStatus.TOO_MANY_REQUESTS,
+    );
   }
 }

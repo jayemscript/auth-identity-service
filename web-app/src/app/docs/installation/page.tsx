@@ -42,6 +42,8 @@ export default function InstallationPage() {
 PORT=7000
 NODE_ENV=development
 BETTER_AUTH_URL=http://localhost:7000
+RATE_LIMITER=false
+SCHEDULER_ENABLED=true
 
 # PostgreSQL
 DB_HOST=localhost
@@ -57,6 +59,9 @@ JWT_SECRET=replace-with-a-different-random-secret
 API_KEY=replace-with-a-separate-service-api-key
 LOGIN_SUBJECT_HMAC_SECRET=replace-with-a-separate-random-secret
 CHALLENGE_PROOF_SECRET=replace-with-a-separate-random-secret
+# Optional shared rate-limit counters; the service uses process memory without Redis
+REDIS_URL=redis://localhost:6379
+REDIS_PASSWORD=
 `}</CodeBlock>
           <Callout title="Keep the service credentials on trusted servers">
             <p>App credentials and environment secrets belong in a private backend or BFF configuration. Do not expose them in browser code.</p>

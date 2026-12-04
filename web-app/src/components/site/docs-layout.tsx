@@ -5,6 +5,8 @@ const guides = [
   { title: "Authentication and Guards", href: "/docs/authentication" },
   { title: "Issuing Credentials for Apps", href: "/docs/app-credentials" },
   { title: "Database and ERD Design", href: "/docs/database" },
+  { title: "Rate Limiting", href: "/docs/rate-limiting" },
+  { title: "Scheduled Runs", href: "/docs/scheduled-runs" },
 ];
 
 export function DocsPage({

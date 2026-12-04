@@ -19,6 +19,7 @@ function errorLabel(status: number): string {
     [HttpStatus.CONFLICT]: 'Conflict',
     [HttpStatus.UNPROCESSABLE_ENTITY]: 'Unprocessable Request',
     [HttpStatus.SERVICE_UNAVAILABLE]: 'Service Unavailable',
+    [HttpStatus.TOO_MANY_REQUESTS]: 'Too Many Requests',
   };
   return labels[status] ?? 'Request Failed';
 }
@@ -68,10 +69,13 @@ export class HttpExceptionFilter implements ExceptionFilter {
       path: request.url,
     };
 
-    this.logger.error(
-      `[${request.method}] ${request.url} - ${status} - ${message}`,
-      exception instanceof Error ? exception.stack : '',
-    );
+    const logMessage = `[${request.method}] ${request.url} - ${status} - ${message}`;
+    if (status === HttpStatus.TOO_MANY_REQUESTS) this.logger.warn(logMessage);
+    else
+      this.logger.error(
+        logMessage,
+        exception instanceof Error ? exception.stack : '',
+      );
 
     response.status(status).json(errorResponse);
   }

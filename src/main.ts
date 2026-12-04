@@ -50,6 +50,7 @@ async function bootstrap() {
       'Pragma',
       'X-API-Key',
       'X-App-Id',
+      'rate-limit',
     ],
     credentials: true,
   });

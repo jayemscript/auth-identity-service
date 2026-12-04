@@ -16,6 +16,8 @@ import { Accounts } from './modules/identity/entities';
 import { HealthModule } from './modules/health';
 import { ChallengesModule } from './modules/challenges';
 import { MessagingModule } from './modules/messaging';
+import { SchedulerModule } from './modules/scheduler';
+import { RateLimiterModule } from './modules/rate-limiter/rate-limiter.module';
 
 @Module({
   imports: [
@@ -56,6 +58,8 @@ import { MessagingModule } from './modules/messaging';
     HealthModule,
     ChallengesModule,
     MessagingModule,
+    SchedulerModule,
+    RateLimiterModule,
   ],
 })
 export class AppModule {}

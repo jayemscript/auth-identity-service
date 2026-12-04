@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowDownRight, ArrowRight, ArrowUpRight, Database, Fingerprint, Layers3, ShieldCheck } from "lucide-react";
+import { ArrowDownRight, ArrowRight, ArrowUpRight, CalendarClock, Database, Fingerprint, Gauge, Layers3, ShieldCheck } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 
@@ -31,6 +31,20 @@ const guides = [
     description: "Understand how identities, app grants, sessions, credentials, and policies connect.",
     href: "/docs/database",
     icon: Database,
+  },
+  {
+    index: "05",
+    title: "Rate Limiting",
+    description: "Learn the service-wide request limits and when an app credential can adjust them.",
+    href: "/docs/rate-limiting",
+    icon: Gauge,
+  },
+  {
+    index: "06",
+    title: "Scheduled Runs",
+    description: "See which records the service cleans up and when each job runs.",
+    href: "/docs/scheduled-runs",
+    icon: CalendarClock,
   },
 ];
 
@@ -117,7 +131,7 @@ export default function Home() {
             <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">Start here</p>
             <h2 className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl" id="guides-title">Build on the identity layer</h2>
           </div>
-          <p className="max-w-md text-sm leading-6 text-muted-foreground">Four practical guides take you from a fresh clone to a backend connected to its app.</p>
+          <p className="max-w-md text-sm leading-6 text-muted-foreground">Six practical guides take you from a fresh clone to a backend connected to its app.</p>
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           {guides.map((guide) => {
