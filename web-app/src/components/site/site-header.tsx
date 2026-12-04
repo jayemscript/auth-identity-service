@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
@@ -82,9 +83,13 @@ export function SiteHeader() {
           className="flex min-w-0 items-center gap-3 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           href="/"
         >
-          <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-secondary font-mono text-xs font-bold tracking-tight text-secondary-foreground">
-            AI
-          </span>
+          <Image
+            alt=""
+            className="h-8 w-auto shrink-0 rounded-md object-contain"
+            height={35}
+            src="/logo.svg"
+            width={64}
+          />
           <span className="truncate text-sm font-semibold tracking-tight sm:text-base">
             Auth &amp; Identity
           </span>

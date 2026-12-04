@@ -15,6 +15,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
+  icons: {
+    icon: "/logo.svg",
+  },
   title: {
     default: "Auth & Identity Service — Documentation",
     template: "%s · Auth & Identity Service",

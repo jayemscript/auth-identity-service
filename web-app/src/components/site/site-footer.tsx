@@ -1,3 +1,4 @@
+import Image from "next/image";
 import Link from "next/link";
 import { Github } from "lucide-react";
 
@@ -16,9 +17,13 @@ export function SiteFooter() {
             className="inline-flex items-center gap-2 rounded-sm text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             href="/"
           >
-            <span className="flex size-7 items-center justify-center rounded-lg bg-secondary font-mono text-[0.65rem] font-bold text-secondary-foreground">
-              AI
-            </span>
+            <Image
+              alt=""
+              className="h-6 w-auto rounded-md object-contain"
+              height={26}
+              src="/logo.svg"
+              width={48}
+            />
             Auth &amp; Identity Service
           </Link>
           <p className="mt-2 max-w-md text-xs leading-5 text-muted-foreground">
