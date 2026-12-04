@@ -9,6 +9,7 @@ import { Request } from 'express';
 import { DataSource } from 'typeorm';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { Reflector } from '@nestjs/core';
+import { verifyApiKey } from '../../../common/security';
 import {
   APP_SCOPES,
   hasRequiredScopes,
@@ -24,17 +25,39 @@ export class ApiKeyGuard implements CanActivate {
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<Request>();
     const supplied = request.header('x-api-key') ?? '';
+    const slug = request.header('x-app-id');
+    if (!slug)
+      throw new UnauthorizedException(
+        'Choose an app by including its slug in the X-App-Id header.',
+      );
+
+    if (verifyApiKey(process.env.API_KEY ?? '', supplied)) {
+      const [application] = await this.dataSource.query(
+        `SELECT id FROM apps.applications
+         WHERE slug = $1 AND status = 'active'`,
+        [slug.toLowerCase()],
+      );
+      if (!application)
+        throw new UnauthorizedException(
+          'The X-App-Id header must identify an active registered app.',
+        );
+
+      request['applicationCredential'] = {
+        id: 'service-api-key',
+        appId: application.id,
+        scopes: [],
+        serviceKey: true,
+      };
+      return true;
+    }
+
     const [credentialId, secret, extra] = supplied.split('.');
     if (!credentialId || !secret || extra) {
       throw new UnauthorizedException(
         'The API key is missing or invalid. Check the X-API-Key header and try again.',
       );
     }
-    const slug = request.header('x-app-id');
-    if (!slug)
-      throw new UnauthorizedException(
-        'Choose an app by including its slug in the X-App-Id header.',
-      );
+
     const [credential] = await this.dataSource.query(
       `SELECT c.secret_hash, c.expires_at, c.revoked_at, a.id AS app_id,
          COALESCE(array_agg(s.scope) FILTER (WHERE s.scope IS NOT NULL), '{}') AS scopes

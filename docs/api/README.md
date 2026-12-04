@@ -8,20 +8,20 @@ These files document the client-facing V1 HTTP API for consuming backends. Inter
 | --- | --- | --- |
 | `baseUrl` | `http://localhost:7000` | Local or deployed service URL. |
 | `apiKey` | credential ID and secret | App credential issued for this backend. |
-| `healthApiKey` | value of `API_KEY` in `.env` | Shared key accepted by `GET /health` only. |
+| `serviceApiKey` | value of `API_KEY` in `.env` | Shared service key accepted by `GET /health` and as a `/v1` fallback. |
 | `appSlug` | `customer-app` | Registered app slug sent in `X-App-Id`. |
 | `userId` | `data.userId` | Stable identity ID. |
 | `accessToken` | `data.accessToken` | Signed access token for a protected user session. |
 | `refreshToken` | `data.refreshToken` | Signed refresh token for token rotation. |
 | `sessionId` | `data.sessionId` | Session identifier returned by login. |
 
-Set `Content-Type: application/json` for requests with JSON bodies. For `/v1` requests send the app credential as `X-API-Key: {{apiKey}}` and its app slug as `X-App-Id: {{appSlug}}`. Protected user-session routes also need `Authorization: Bearer {{accessToken}}`. `GET /.well-known/jwks.json` is public and returns access-token verification keys.
+Set `Content-Type: application/json` for requests with JSON bodies. Prefer an app credential as `X-API-Key: {{apiKey}}` with its app slug as `X-App-Id: {{appSlug}}`; the shared service key also works with an active app slug but bypasses per-credential scopes and applies across apps. Protected user-session routes also need `Authorization: Bearer {{accessToken}}`. `GET /.well-known/jwks.json` is public and returns access-token verification keys.
 
 Successful responses use `{ "message": "...", "data": ... }`. Errors include a plain-language `message`, HTTP status, and optional machine-readable `code`.
 
 ## Suggested test flow
 
-1. Check `GET {{baseUrl}}/health` with `X-API-Key: {{healthApiKey}}`.
+1. Check `GET {{baseUrl}}/health` with `X-API-Key: {{serviceApiKey}}`.
 2. Register with [Registration](./01-registration.md) using an app configured for the chosen registration mode.
 3. For an app requiring email verification, have its backend verify ownership and call the scoped email-verification route.
 4. Log in using [Authentication](./02-authentication.md), then save `data.accessToken`, `data.refreshToken`, and `data.sessionId`.

@@ -16,7 +16,11 @@ import { successResponse } from '../../../common';
 import { RequireAppScopes } from '../../../common/security';
 
 type RegistrationRequest = Request & {
-  applicationCredential?: { appId: string; scopes: string[] };
+  applicationCredential?: {
+    appId: string;
+    scopes: string[];
+    serviceKey?: boolean;
+  };
 };
 
 @Controller('v1/registration')
@@ -80,6 +84,7 @@ export class RegistrationController {
   ): void {
     if (
       verifiedEmail &&
+      !request.applicationCredential?.serviceKey &&
       !request.applicationCredential?.scopes.includes('users:verify-email')
     )
       throw new ForbiddenException(
