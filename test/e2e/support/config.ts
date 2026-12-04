@@ -19,13 +19,14 @@ export interface E2EConfig {
   };
   runTag: string;
   publicAppSlug: string;
-  adminAppSlug: string;
   alternateAppSlug: string;
   securityAppSlug: string;
   lockoutAppSlug: string;
   eventAppSlug: string;
-  superAdminEmail: string;
-  superAdminPassword: string;
+  anyRegistrationAppSlug: string;
+  disabledRegistrationAppSlug: string;
+  verificationAppSlug: string;
+  verificationAlternateAppSlug: string;
 }
 
 export function parseAndValidateEnv(content: string, envFile = '.env'): E2EConfig {
@@ -115,17 +116,16 @@ export function parseAndValidateEnv(content: string, envFile = '.env'): E2EConfi
     publicAppSlug: (values.E2E_PUBLIC_APP_SLUG ?? 'public-ecommerce-web')
       .trim()
       .toLowerCase(),
-    adminAppSlug: (values.E2E_ADMIN_APP_SLUG ?? 'internal-admin')
-      .trim()
-      .toLowerCase(),
     alternateAppSlug: (values.E2E_ALTERNATE_APP_SLUG ?? 'mobile-app')
       .trim()
       .toLowerCase(),
     securityAppSlug: `e2e-security-${runTag}`,
     lockoutAppSlug: `e2e-lockout-${runTag}`,
     eventAppSlug: `e2e-events-${runTag}`,
-    superAdminEmail: values.SUPERADMINEMAIL?.trim() ?? '',
-    superAdminPassword: values.SUPERADMINPASSWORD ?? '',
+    anyRegistrationAppSlug: `e2e-registration-any-${runTag}`,
+    disabledRegistrationAppSlug: `e2e-registration-disabled-${runTag}`,
+    verificationAppSlug: `e2e-verification-${runTag}`,
+    verificationAlternateAppSlug: `e2e-verification-alt-${runTag}`,
   };
 }
 
@@ -141,7 +141,7 @@ export function readE2EConfig(envFile = resolve(process.cwd(), '.env')): E2EConf
   return parseAndValidateEnv(contents, envFile);
 }
 
-export type CredentialProfile = 'full' | 'limited';
+export type CredentialProfile = 'full' | 'limited' | 'registration';
 
 export function credentialFor(
   config: E2EConfig,
@@ -168,9 +168,8 @@ export const E2E_SCOPES = [
   'sessions:read:self',
   'app-access:check',
   'users:register',
-  'users:access:write',
-  'users:config:write',
-  'sessions:read',
-  'sessions:revoke',
-  'apps:read',
+  'users:create',
+  'users:verify-email',
 ];
+
+export const E2E_REGISTRATION_SCOPES = ['auth:login', 'users:register'];

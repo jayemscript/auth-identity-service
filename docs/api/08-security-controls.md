@@ -10,7 +10,7 @@ See [Authentication](./02-authentication.md) for the `POST /v1/auth/login` reque
 - If the app's effective `risk.lockout_threshold` is greater than zero, failed passwords count within a 15-minute window. A successful password check or an expired lock starts a new counting period.
 - Email and username aliases for a known account share the same failed-attempt counter. Unknown identifiers are stored as keyed digests rather than raw identifiers.
 - Once the threshold creates an active lockout, login returns the same generic `401 Unauthorized` response used for incorrect credentials. Retries during the lock do not extend it.
-- `risk.lockout_duration_minutes` supports 5, 15, or 60 minutes. The staged `until_admin_unlock` catalog value currently uses a 15-minute lock because an administrative unlock workflow is not available.
+- `risk.lockout_duration_minutes` supports 5, 15, or 60 minutes. The staged `until_admin_unlock` catalog value currently uses a 15-minute lock because unlock through the identity service is unavailable.
 - Lockout state is app-scoped. A lock in one app does not lock the account in other apps.
 
 The default threshold is `0`, which disables failed-password lockout unless an operator configures a nonzero value for that app. App policy settings are managed by service operators, not through a consuming-app API.

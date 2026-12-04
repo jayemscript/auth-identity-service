@@ -5,16 +5,23 @@ async function teardown(): Promise<void> {
   const config = readE2EConfig();
   const slugs = new Set([
     config.publicAppSlug,
-    config.adminAppSlug,
     config.alternateAppSlug,
     config.securityAppSlug,
     config.lockoutAppSlug,
     config.eventAppSlug,
+    config.anyRegistrationAppSlug,
+    config.disabledRegistrationAppSlug,
+    config.verificationAppSlug,
+    config.verificationAlternateAppSlug,
   ]);
   const fixtureSlugs = [
     config.securityAppSlug,
     config.lockoutAppSlug,
     config.eventAppSlug,
+    config.anyRegistrationAppSlug,
+    config.disabledRegistrationAppSlug,
+    config.verificationAppSlug,
+    config.verificationAlternateAppSlug,
   ];
   const client = new Client(config.db);
   await client.connect();
@@ -98,6 +105,7 @@ async function teardown(): Promise<void> {
       const ids = [...slugs].flatMap((slug) => [
         credentialFor(config, slug, 'full').id,
         credentialFor(config, slug, 'limited').id,
+        credentialFor(config, slug, 'registration').id,
       ]);
       await client.query(
         `DELETE FROM apps.application_credentials WHERE id = ANY($1::text[])`,

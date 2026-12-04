@@ -13,7 +13,11 @@ export class UserApplicationAccess {
   @Column({ name: 'user_id', type: 'text' }) userId!: string;
   @Column({ name: 'application_id', type: 'uuid' }) applicationId!: string;
   @Column({ type: 'text', default: 'active' }) status!: string;
-  @Column({ name: 'grant_source', type: 'text', default: 'operator' })
+  @Column({
+    name: 'grant_source',
+    type: 'text',
+    default: 'backend_registration',
+  })
   grantSource!: string;
   @Column({ name: 'granted_by_user_id', type: 'text', nullable: true })
   grantedByUserId?: string;
@@ -21,4 +25,6 @@ export class UserApplicationAccess {
   grantedAt!: Date;
   @Column({ name: 'revoked_at', type: 'timestamptz', nullable: true })
   revokedAt?: Date;
+  @Column({ name: 'email_verified_at', type: 'timestamptz', nullable: true })
+  emailVerifiedAt?: Date;
 }

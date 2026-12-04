@@ -32,7 +32,8 @@ describe('LoginService', () => {
     } as never);
     dataSource.query.mockImplementation((sql: string) => Promise.resolve(
       sql.includes('apps.applications') ? [{ id: 'app-1' }] :
-      sql.includes('system.settings') ? [] : [{ id: 'session-1' }],
+      sql.includes('identity.users') ? [{ id: 'user-1' }] :
+      sql.includes('auth.sessions') ? [{ id: 'session-1' }] : [],
     ));
     (auth.api as unknown as { signJWT: jest.Mock }).signJWT.mockResolvedValue({
       token: 'access-token',
@@ -40,8 +41,8 @@ describe('LoginService', () => {
     tx.query.mockImplementation((sql: string) => Promise.resolve(
       sql.includes('FROM apps.application_policy_entries') ? [{ key: 'session.idle_timeout_minutes', value: 10080 }, { key: 'session.max_concurrent', value: 3 }] :
       sql.includes('FROM apps.applications') ? [{ id: 'app-1' }] :
-      sql.includes('user_application_access') ? [{ id: 'grant-1' }] :
-      sql.includes('user_configs') ? [{ status: 'active', is_banned: false, session_limit_override: null }] :
+      sql.includes('FROM identity.user_configs') ? [{ status: 'active', is_banned: false, session_limit_override: null, email_verified_at: null }] :
+      sql.includes('FROM identity.user_application_access') ? [{ id: 'grant-1' }] :
       sql.includes('count(*)') ? [{ count: 0 }] : [],
     ));
     jwt.signAsync.mockResolvedValueOnce('refresh-token');
@@ -104,8 +105,8 @@ describe('LoginService', () => {
     tx.query.mockImplementation((sql: string) => Promise.resolve(
       sql.includes('FROM apps.application_policy_entries') ? [{ key: 'session.idle_timeout_minutes', value: 10080 }, { key: 'session.max_concurrent', value: 1 }] :
       sql.includes('FROM apps.applications') ? [{ id: 'app-1' }] :
-      sql.includes('user_application_access') ? [{ id: 'grant-1' }] :
-      sql.includes('user_configs') ? [{ status: 'active', is_banned: false, session_limit_override: null }] :
+      sql.includes('FROM identity.user_configs') ? [{ status: 'active', is_banned: false, session_limit_override: null, email_verified_at: null }] :
+      sql.includes('FROM identity.user_application_access') ? [{ id: 'grant-1' }] :
       sql.includes('count(*)') ? [{ count: 1 }] : [],
     ));
     let thrown: unknown;
@@ -139,8 +140,8 @@ describe('LoginService', () => {
     tx.query.mockImplementation((sql: string) => Promise.resolve(
       sql.includes('FROM apps.application_policy_entries') ? [] :
       sql.includes('FROM apps.applications') ? [{ id: 'app-1' }] :
-      sql.includes('user_application_access') ? [{ id: 'grant-1' }] :
-      sql.includes('user_configs') ? [{ status: 'active', is_banned: false, session_limit_override: null }] :
+      sql.includes('FROM identity.user_configs') ? [{ status: 'active', is_banned: false, session_limit_override: null, email_verified_at: null }] :
+      sql.includes('FROM identity.user_application_access') ? [{ id: 'grant-1' }] :
       sql.includes('count(*)') ? [{ count: 1 }] :
       sql.includes('SELECT id FROM auth.sessions') ? [{ id: 'old-session' }] : [],
     ));

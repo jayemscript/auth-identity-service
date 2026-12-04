@@ -47,7 +47,8 @@ export class VerifyTokenService {
       const [state] = await this.dataSource.query(
         `SELECT s.user_id AS user_id, s.application_id AS application_id, s.expires_at AS idle_expires_at,
           s.hard_expires_at AS hard_expires_at, s.revoked_at AS revoked_at, s.refresh_generation AS refresh_generation, s.ip_address,
-          a.slug AS app_slug, c.status AS user_status, c.is_banned, c.ban_expires_at, g.status AS grant_status
+          a.slug AS app_slug, c.status AS user_status, c.is_banned, c.ban_expires_at,
+          g.status AS grant_status, g.email_verified_at
          FROM auth.sessions s JOIN apps.applications a ON a.id = s.application_id
          JOIN identity.user_configs c ON c.user_id = s.user_id
          JOIN identity.user_application_access g ON g.user_id = s.user_id AND g.application_id = a.id
@@ -72,6 +73,8 @@ export class VerifyTokenService {
       )
         return Object.assign(new VerifyTokenResponseDto(), { active: false });
       const appPolicy = await this.policyResolver.execute(this.dataSource.manager, state.application_id);
+      if (appPolicy['account.approval'] === 'email_verification' && !state.email_verified_at)
+        return Object.assign(new VerifyTokenResponseDto(), { active: false });
       const binding = await this.dataSource.transaction((tx) => this.ipBinding.enforce(tx, {
         sessionId: claims.sid,
         userId: claims.sub,

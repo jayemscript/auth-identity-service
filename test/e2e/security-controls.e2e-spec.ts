@@ -108,12 +108,13 @@ describe('security rules and login lockouts', () => {
     await withDatabase(async (client) => {
       await client.query(
         `INSERT INTO identity.user_application_access
-           (id, user_id, application_id, status, grant_source)
-         SELECT gen_random_uuid(), u.id, a.id, 'active', 'operator'
+           (id, user_id, application_id, status, grant_source, email_verified_at)
+         SELECT gen_random_uuid(), u.id, a.id, 'active', 'registration', now()
          FROM identity.users u CROSS JOIN apps.applications a
          WHERE u.email = $1 AND a.slug = $2
          ON CONFLICT (user_id, application_id) DO UPDATE
-           SET status = 'active', revoked_at = NULL`,
+           SET status = 'active', revoked_at = NULL,
+               email_verified_at = COALESCE(user_application_access.email_verified_at, EXCLUDED.email_verified_at)`,
         [user.email, config.publicAppSlug],
       );
     });

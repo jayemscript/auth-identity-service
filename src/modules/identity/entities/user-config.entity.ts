@@ -15,10 +15,6 @@ export class UserConfig {
   isBanned!: boolean;
   @Column({ name: 'ban_expires_at', type: 'timestamptz', nullable: true })
   banExpiresAt?: Date;
-  @Column({ name: 'is_superadmin', type: 'boolean', default: false })
-  isSuperAdmin!: boolean;
-  @Column({ name: 'can_create_users', type: 'boolean', default: false })
-  canCreateUsers!: boolean;
   @Column({ name: 'session_limit_override', type: 'integer', nullable: true })
   sessionLimitOverride?: number;
   @Column({

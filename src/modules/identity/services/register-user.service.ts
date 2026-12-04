@@ -19,9 +19,8 @@ export interface RegisterUserInput {
   username?: string;
   phone?: string;
   verifiedEmail?: string;
-  source: 'public_registration' | 'operator';
-  actorId?: string;
-  appSlug: string;
+  source: 'public_registration' | 'backend_registration';
+  applicationId: string;
   ipAddress?: string;
 }
 
@@ -62,8 +61,8 @@ export class RegisterUserService {
   async execute(input: RegisterUserInput): Promise<RegistrationResponseDto> {
     const manager = this.dataSource.manager;
     const app = await manager.query(
-      `SELECT id, status FROM apps.applications WHERE slug = $1`,
-      [input.appSlug.trim().toLowerCase()],
+      `SELECT id, status FROM apps.applications WHERE id = $1`,
+      [input.applicationId],
     );
     if (!app.length || app[0].status !== 'active')
       throw new ForbiddenException(
@@ -74,42 +73,18 @@ export class RegisterUserService {
       await this.securityRules.checkIp(manager, { applicationId: app[0].id, ipAddress: input.ipAddress, operation: 'registration' });
     await this.securityRules.checkEmailDomain(manager, { applicationId: app[0].id, email: input.email });
     const mode = policy['registration.mode'];
-    if (
-      mode === 'disabled' ||
-      (input.source === 'public_registration' && !['public', 'hybrid'].includes(String(mode))) ||
-      (input.source === 'operator' && !['operator_only', 'hybrid'].includes(String(mode)))
-    ) {
+    const publicRegistration =
+      input.source === 'public_registration' && ['public', 'any'].includes(String(mode));
+    const backendRegistration =
+      input.source === 'backend_registration' && ['any', 'disabled'].includes(String(mode));
+    if (!publicRegistration && !backendRegistration) {
       throw new ForbiddenException(
         'Registration is not available for this app. Contact its administrator to request access.',
       );
     }
-    if (input.source === 'operator') {
-      if (!input.actorId)
-        throw new ForbiddenException(
-          'Sign in with an authorized account before creating a user.',
-        );
-      const [actor] = await manager.query(
-        `SELECT c.can_create_users, s.application_id FROM identity.user_configs c
-         JOIN auth.sessions s ON s.user_id = c.user_id
-         WHERE c.user_id = $1 AND s.application_id = $2 AND s.expires_at > now()
-         AND s.revoked_at IS NULL LIMIT 1`,
-        [input.actorId, app[0].id],
-      );
-      if (!actor?.can_create_users)
-        throw new ForbiddenException(
-          'Your account is not allowed to create users in this app.',
-        );
-    }
-    const verificationRequired = policy['account.approval'] === 'email_verification' ||
-      Boolean(policy['email_verification.required']);
-    const verified =
-      verificationRequired &&
-      input.verifiedEmail?.trim().toLowerCase() ===
-        input.email.trim().toLowerCase();
-    if (verificationRequired && !verified)
-      throw new ForbiddenException(
-        'This app requires a verified email address. Verify the email before registering.',
-      );
+    const verified = input.verifiedEmail?.trim().toLowerCase() === input.email.trim().toLowerCase();
+    if (input.verifiedEmail && !verified)
+      throw new ForbiddenException('The verified email must match the account email address.');
 
     try {
       const signUp = auth.api.signUpEmail as unknown as (args: {
@@ -131,25 +106,25 @@ export class RegisterUserService {
         );
         if (verified)
           await tx.query(
-            `UPDATE identity.users SET email_verified = true, email_verified_at = now(), updated_at = now() WHERE id = $1`,
+            `UPDATE identity.users SET email_verified = true, email_verified_at = COALESCE(email_verified_at, now()), updated_at = now() WHERE id = $1`,
             [created.user.id],
           );
         await tx.query(
-          `INSERT INTO identity.user_configs (id, user_id, creation_source, created_by_user_id, created_by_application_id)
-           VALUES (gen_random_uuid(), $1, $2, $3, $4)`,
-          [created.user.id, input.source, input.actorId ?? null, app[0].id],
+          `INSERT INTO identity.user_configs (id, user_id, creation_source, created_by_application_id)
+           VALUES (gen_random_uuid(), $1, $2, $3)`,
+          [created.user.id, input.source, app[0].id],
         );
         await tx.query(
-          `INSERT INTO identity.user_application_access (id, user_id, application_id, status, grant_source, granted_by_user_id)
-           VALUES (gen_random_uuid(), $1, $2, 'active', $3, $4)`,
+          `INSERT INTO identity.user_application_access (id, user_id, application_id, status, grant_source, email_verified_at)
+           VALUES (gen_random_uuid(), $1, $2, 'active', $3, CASE WHEN $4 THEN now() ELSE NULL END)`,
           [
             created.user.id,
             app[0].id,
-            input.source === 'operator' ? 'operator' : 'registration',
-            input.actorId ?? null,
+            input.source === 'backend_registration' ? 'backend_registration' : 'registration',
+            verified,
           ],
         );
-        await this.auditLog.execute(tx, { applicationId: app[0].id, actorUserId: input.actorId, targetUserId: created.user.id, action: 'user.created', changes: { source: input.source } });
+        await this.auditLog.execute(tx, { applicationId: app[0].id, targetUserId: created.user.id, action: 'user.created', changes: { source: input.source } });
         await this.publishEvent.execute(tx, { applicationId: app[0].id, eventType: 'user.created', aggregateType: 'user', aggregateId: created.user.id, payload: { userId: created.user.id, source: input.source } });
         await this.publishEvent.execute(tx, { applicationId: app[0].id, eventType: 'user.app_access.granted', aggregateType: 'user', aggregateId: created.user.id, payload: { userId: created.user.id, source: input.source } });
         return Object.assign(new RegistrationResponseDto(), {
@@ -166,5 +141,42 @@ export class RegisterUserService {
         { cause: error },
       );
     }
+  }
+
+  async verifyEmail(input: {
+    userId: string;
+    verifiedEmail: string;
+    applicationId: string;
+  }): Promise<{ userId: string; appId: string; verifiedAt: Date }> {
+    const email = input.verifiedEmail.trim().toLowerCase();
+    const [verified] = await this.dataSource.transaction(async (tx) => {
+      const [user] = await tx.query(
+        `SELECT email::text AS email FROM identity.users WHERE id = $1`,
+        [input.userId],
+      );
+      if (!user || user.email.trim().toLowerCase() !== email)
+        throw new ForbiddenException('No matching active account access was found.');
+      const [row] = await tx.query(
+        `UPDATE identity.user_application_access access
+         SET email_verified_at = COALESCE(access.email_verified_at, now())
+         WHERE access.user_id = $1 AND access.application_id = $2
+           AND access.status = 'active'
+         RETURNING access.user_id, access.application_id, access.email_verified_at`,
+        [input.userId, input.applicationId],
+      );
+      if (!row) throw new ForbiddenException('No matching active account access was found.');
+      await tx.query(
+        `UPDATE identity.users SET email_verified = true,
+           email_verified_at = COALESCE(email_verified_at, now()), updated_at = now()
+         WHERE id = $1`,
+        [input.userId],
+      );
+      return [row];
+    });
+    return {
+      userId: verified.user_id,
+      appId: verified.application_id,
+      verifiedAt: verified.email_verified_at,
+    };
   }
 }

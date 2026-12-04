@@ -2,33 +2,34 @@
 
 ## Bootstrap
 
-- Seed exactly one SuperAdmin and zero or more explicitly listed regular users. Seed one or more apps, with exactly one selected for SuperAdmin login and management. Treat app rows as append-only: a completed bootstrap run may add new app slugs without repeating users or rewriting existing app records. Additional apps are added through the deployment seed, never through REST.
-- Use a seed script with structured input containing a stable `runKey`, the designated admin app slug, global settings, app records and policy overrides, and optional users with password secret references, user config values, and explicit app slugs. Create user and credential records through Better Auth using its configured Argon2id password hasher. Read SuperAdmin credentials from `SUPERADMINEMAIL` and `SUPERADMINPASSWORD`. Require a generated password supplied through deployment secrets and reject the sample value. Defer forced first-login password changes with the password-change flow.
-- Automatically grant the SuperAdmin access to the designated app. Give optional users only their listed grants. Validate referenced apps and normalized uniqueness before committing. Write the records and bootstrap completion marker in one transaction, with the unique run key preventing duplicate concurrent user/settings seeds. On rerun, insert only new apps; leave existing apps, users, grants, and settings untouched. A conflict during the first run rolls back the seed. Keep passwords and API keys out of seed input files and bootstrap metadata.
+Bootstrap is three independent, transactional commands. `bootstrap_apps` registers app names, client types, and unique slugs, then issues each app a starter credential and prints its one-time secret after commit. `bootstrap_apps_policies` adds catalog-validated policy entries to existing apps. `bootstrap_users` creates Better Auth user and credential records, then grants each user access only to the listed registered apps. Each command accepts its own JSON array through `SEED_FILE`.
+
+App and policy seed reruns accept unchanged values. Conflicting app identity or policy values fail the batch. User bootstrap resolves passwords from environment variables named by `passwordSecret`. A repeated user seed recognizes the existing identity, preserves its password, and inserts any missing grants without reviving revoked grants. Keep secrets out of JSON seed files and bootstrap output.
 
 ## Configuration
 
-| Configuration       | V1 fields and defaults                                                                                                                                                                                                                                                                                                                  |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| User config         | Account status, ban flag and optional expiry, service-only `is_superadmin`, `can_create_users` defaulting to `false`, nullable concurrent-session override, and creation source and actor/app identifiers. Profile and canonical email verification fields belong in `identity.users`; credential hashes belong in `identity.accounts`. |
-| App config          | Immutable case-insensitive slug, display name, descriptive client type, status, and policy are inserted through bootstrap. Existing app rows cannot be updated or deleted; deploy a new slug when a distinct app identity is needed.                                                                                                    |
-| Project settings    | `registration.mode = public`, `email_verification.required = false`, `session.idle_timeout_seconds = 604800` (7 days), `session.max_concurrent = 3`, and one seed-selected `administration.app_slug`.                                                                                                                                   |
-| Deployment settings | Use `BETTER_AUTH_SECRET` for Better Auth internal signing and encrypted JWKS private keys, `JWT_SECRET` for HS256 refresh tokens and legacy access verification, and `API_KEY` for `/health`. App credentials authenticate `/v1` consumers. Use the existing `JWT_ACCESS_EXPIRATION` default of 900 seconds and `JWT_REFRESH_EXPIRATION` default of 2,592,000 seconds. The latter sets the hard session lifetime at login. |
+| Configuration | V1 fields and defaults |
+| --- | --- |
+| User config | Account status, ban flag and optional expiry, nullable concurrent-session override, creation source, and actor/app identifiers. Email verification state belongs to the app grant. |
+| App config | Case-insensitively unique name, unique slug, client type, status, and app-specific policy entries. App rows are appended through bootstrap. |
+| Policy catalog | `system.policy_definitions` and `system.policy_allowed_values` define policy types, defaults, and accepted values. Each app may store immutable policy entries in `apps.application_policy_entries`. |
+| Deployment settings | `BETTER_AUTH_SECRET` for Better Auth signing and encrypted JWKS private keys, `JWT_SECRET` for HS256 refresh tokens and legacy access verification, and `API_KEY` for `/health`. App credentials authenticate `/v1` consumers. Access-token expiration defaults to 900 seconds and refresh lifetime to 2,592,000 seconds. |
 
-Resolve registration and idle settings from app policy, project value, then built-in default. For concurrent sessions, apply the user override first and still count per user-app pair. Validate positive timeouts and limits, and require each effective idle timeout to fall between the access-token lifetime and hard session lifetime. Changes apply to subsequent operations. Lowering the cap blocks new sessions without ending existing ones, and an existing absolute deadline stays fixed. Project settings are managed with `make project-settings SETTINGS_FILE=...`; seed with `make bootstrap SEED_FILE=...`. Both commands validate structured files and apply writes transactionally. App policy is fixed at insertion in V1.
+Policies resolve from the app's entry, then the catalog default. New apps default to registration disabled and automatic approval. `public` permits self-registration, `any` permits self-registration and credential-authorized backend creation, and `disabled` permits credential-authorized backend creation and seeding while blocking self-registration. When `account.approval` is omitted, `email_verification.required` remains the compatibility fallback. An explicit account approval value takes precedence.
 
-Better Auth model names map to the schema-owned tables `identity.users`, `identity.accounts`, `auth.sessions`, `auth.verifications`, and `auth.jwks`. TypeORM owns these tables and their indexes through reversible migrations; Better Auth runtime table mapping does not create or migrate tables. `apps` contains `applications` and `application_credentials` in V1; `system` contains only `settings` and `bootstrap_runs`.
+`identity.user_configs` retains account status, ban state, session-limit override, and creation metadata. It has no SuperAdmin or user-creation role fields. Consuming apps own business roles. The service exposes scoped app credentials and user-session APIs, not cross-app administration APIs.
+
+Better Auth maps to `identity.users`, `identity.accounts`, `auth.sessions`, `auth.verifications`, and `auth.jwks`. TypeORM owns these tables and their indexes through reversible migrations. The `apps` schema contains app records, credentials, scopes, and app policy entries. The `system` schema contains the policy catalog and bootstrap run state.
 
 ## Consuming-backend configuration
 
-| Backend setting                 | Purpose                                                                |
-| ------------------------------- | ---------------------------------------------------------------------- |
-| `AUTH_SERVICE_URL`              | Base URL, such as `http://localhost:7000` in development.              |
-| `AUTH_SERVICE_HEALTH_URL`       | Readiness URL, such as `http://localhost:7000/health`.                 |
-| `AUTH_SERVICE_APP_ID`           | Database app slug, such as `meal-guides-merchant`, sent as `X-App-Id`. |
-| `AUTH_SERVICE_INTERNAL_API_KEY` | Same value as the identity service’s `API_KEY`, sent as `X-API-Key`.   |
-| `AUTH_SERVICE_TIMEOUT_MD`       | Consumer request timeout in milliseconds, using the supplied key name. |
+| Backend setting | Purpose |
+| --- | --- |
+| `AUTH_SERVICE_URL` | Base service URL. |
+| `AUTH_SERVICE_HEALTH_URL` | Readiness URL, such as `http://localhost:7000/health`. |
+| `AUTH_SERVICE_APP_ID` | Registered app slug sent as `X-App-Id`. |
+| `AUTH_SERVICE_INTERNAL_API_KEY` | The service's `API_KEY`, sent to `/health`. |
+| `AUTH_CREDENTIAL_KEY` | App credential `id.secret`, sent to `/v1` as `X-API-Key`. |
+| `AUTH_SERVICE_TIMEOUT_MS` | Backend request timeout in milliseconds. |
 
-All consuming backends in a deployment share one API key, kept server-side and sent over TLS outside local development. `X-App-Id` selects the registered app and its policy. Every key holder is trusted to supply the correct app ID and accurate email assertions. The shared key cannot independently identify a backend. Admin calls additionally require a live SuperAdmin access token issued for the designated app. Rotate the shared key as a coordinated deployment change. Keep the JWT signing key inside the identity service.
-
-`GET /health` requires the shared key and reports readiness with `200` or `503`. Business endpoints also require an active app. Leave the project’s app slugs, initial users, grants, secrets, and policy overrides as deployment inputs.
+Keep consuming-backend credentials server-side and send them over TLS outside local development. `X-App-Id` selects the app whose policy applies. `GET /health` requires the shared API key and reports readiness after at least one active app exists. Business endpoints require an active app and scoped app credential.

@@ -22,7 +22,12 @@ describe('UserSessionGuard', () => {
     const context = {
       switchToHttp: () => ({ getRequest: () => request }),
     };
-    const guard = new UserSessionGuard(jwt as never, dataSource as never);
+    const guard = new UserSessionGuard(
+      jwt as never,
+      dataSource as never,
+      { execute: jest.fn() } as never,
+      { enforce: jest.fn() } as never,
+    );
 
     await expect(guard.canActivate(context as never)).rejects.toMatchObject({
       status: 403,

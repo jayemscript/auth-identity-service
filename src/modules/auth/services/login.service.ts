@@ -153,8 +153,13 @@ export class LoginService {
             "This account isn't registered for this app. Please register through the app or contact its administrator for access.",
           );
         const [config] = await tx.query(
-          `SELECT status, is_banned, ban_expires_at, session_limit_override FROM identity.user_configs WHERE user_id = $1`,
-          [result.user.id],
+          `SELECT c.status, c.is_banned, c.ban_expires_at, c.session_limit_override,
+             access.email_verified_at
+           FROM identity.user_configs c
+           JOIN identity.user_application_access access
+             ON access.user_id = c.user_id AND access.application_id = $2
+           WHERE c.user_id = $1 AND access.status = 'active' FOR UPDATE OF c, access`,
+          [result.user.id, app.id],
         );
         if (
           !config ||
@@ -167,6 +172,13 @@ export class LoginService {
             'This account is currently unavailable. Contact the app administrator for help.',
           );
         }
+        if (
+          appPolicy['account.approval'] === 'email_verification' &&
+          !config.email_verified_at
+        )
+          throw new UnauthorizedException(
+            'Verify your email address before signing in to this app.',
+          );
         const cap = Number(
           config.session_limit_override ??
           Number(appPolicy['session.max_concurrent']),

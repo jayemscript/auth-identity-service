@@ -39,6 +39,7 @@ export class RefreshSessionService {
       await tx.query(`SELECT id FROM apps.applications WHERE slug = $1 FOR UPDATE`, [appSlug]);
       const [session] = await tx.query(
         `SELECT s.refresh_generation AS generation, s.expires_at AS "idleExpiry", s.hard_expires_at AS "hardExpiry", s.ip_address,
+          g.email_verified_at,
           a.id AS application_id, a.slug FROM auth.sessions s JOIN apps.applications a ON a.id = s.application_id
          JOIN identity.user_application_access g ON g.user_id = s.user_id AND g.application_id = a.id AND g.status = 'active'
          JOIN identity.user_configs c ON c.user_id = s.user_id AND c.status = 'active'
@@ -50,6 +51,8 @@ export class RefreshSessionService {
         throw new UnauthorizedException('This refresh token is no longer valid. Please sign in again.');
 
       const policy = await this.policyResolver.execute(tx, session.application_id);
+      if (policy['account.approval'] === 'email_verification' && !session.email_verified_at)
+        throw new UnauthorizedException('Verify your email address before signing in to this app.');
       if (claims.generation! > session.generation)
         throw new UnauthorizedException('This refresh token is no longer valid. Please sign in again.');
       if (claims.generation! < session.generation) {
