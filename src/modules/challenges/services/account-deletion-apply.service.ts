@@ -3,7 +3,7 @@ import { DataSource } from 'typeorm';
 import { AuditLogService } from '../../security';
 import { PublishDomainEventService } from '../../events/services';
 import { ActionTokenClaimService } from './action-token-claim.service';
-import { assertCredentialVersion, assertRecentSessionRow, revokeUserSessions, withMutationFallback } from './challenge-mutation.util';
+import { assertCredentialVersion, assertRecentSessionRow, revokeUserSessions, unwrapQueryRows, withMutationFallback } from './challenge-mutation.util';
 
 @Injectable()
 export class AccountDeletionApplyService {
@@ -56,13 +56,15 @@ export class AccountDeletionApplyService {
         [claim.sessionId, claim.userId, input.appId],
       );
       assertRecentSessionRow(session);
-      const [deleted] = await tx.query(
+      const [deleted] = unwrapQueryRows<{ id: string; deleted_at: Date }>(await tx.query(
         `UPDATE identity.users SET deleted_at = now(), deletion_reason = 'user_requested',
            credential_version = credential_version + 1, updated_at = now()
          WHERE id = $1 AND application_id = $2 RETURNING id, deleted_at`,
         [claim.userId, input.appId],
-      );
+      ));
+      if (!deleted) throw new ConflictException('The account is no longer active.');
       await revokeUserSessions(tx, {
+        applicationId: input.appId,
         userId: claim.userId!,
         actorUserId: claim.userId!,
         reason: 'account_deleted',

@@ -3,7 +3,7 @@ import { DataSource } from 'typeorm';
 import { AuditLogService } from '../../security';
 import { PublishDomainEventService } from '../../events/services';
 import { ActionTokenClaimService } from './action-token-claim.service';
-import { assertCredentialVersion, withMutationFallback } from './challenge-mutation.util';
+import { assertCredentialVersion, unwrapQueryRows, withMutationFallback } from './challenge-mutation.util';
 
 @Injectable()
 export class EmailVerificationApplyService {
@@ -40,15 +40,15 @@ export class EmailVerificationApplyService {
       );
       if (!user) throw new ConflictException('The account is no longer active.');
       assertCredentialVersion(user, claim.credentialVersion);
-      const [verified] = await tx.query(
+      const [verified] = unwrapQueryRows<{ id: string; application_id: string; email_verified_at: Date }>(await tx.query(
         `UPDATE identity.users
          SET email_verified = true,
              email_verified_at = COALESCE(email_verified_at, now()), updated_at = now()
          WHERE id = $1 AND application_id = $2
          RETURNING id, application_id, email_verified_at`,
         [claim.userId, input.appId],
-      );
-      if (!verified) throw new ConflictException('The account is no longer active.');
+      ));
+      if (!verified) throw new ConflictException('The account state changed. Request a fresh challenge.');
       await this.auditLog.execute(tx, {
         applicationId: input.appId,
         targetUserId: claim.userId!,

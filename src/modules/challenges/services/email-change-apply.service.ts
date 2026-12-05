@@ -3,7 +3,7 @@ import { DataSource } from 'typeorm';
 import { AuditLogService } from '../../security';
 import { PublishDomainEventService } from '../../events/services';
 import { ActionTokenClaimService } from './action-token-claim.service';
-import { assertCredentialVersion, assertRecentSessionRow, revokeUserSessions, withMutationFallback } from './challenge-mutation.util';
+import { assertCredentialVersion, assertRecentSessionRow, revokeUserSessions, unwrapQueryRows, withMutationFallback } from './challenge-mutation.util';
 
 @Injectable()
 export class EmailChangeApplyService {
@@ -67,14 +67,16 @@ export class EmailChangeApplyService {
         [input.appId, newEmail, userId],
       );
       if (collision) throw new ConflictException('That email address is already in use.');
-      const [changed] = await tx.query(
+      const [changed] = unwrapQueryRows<{ id: string; updated_at: Date }>(await tx.query(
         `UPDATE identity.users SET email = $1, email_verified = true,
            email_verified_at = now(), credential_version = credential_version + 1,
            updated_at = now()
          WHERE id = $2 AND application_id = $3 RETURNING id, updated_at`,
         [newEmail, claim.userId, input.appId],
-      );
+      ));
+      if (!changed) throw new ConflictException('The account state changed. Request a fresh challenge.');
       await revokeUserSessions(tx, {
+        applicationId: input.appId,
         userId,
         actorUserId: userId,
         reason: 'credential_changed',

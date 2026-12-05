@@ -3,7 +3,7 @@ import { DataSource } from 'typeorm';
 import { AuditLogService } from '../../security';
 import { PublishDomainEventService } from '../../events/services';
 import { ActionTokenClaimService } from './action-token-claim.service';
-import { assertCredentialVersion, assertRecentSessionRow, revokeUserSessions, withMutationFallback } from './challenge-mutation.util';
+import { assertCredentialVersion, assertRecentSessionRow, revokeUserSessions, unwrapQueryRows, withMutationFallback } from './challenge-mutation.util';
 
 @Injectable()
 export class UsernameChangeApplyService {
@@ -66,13 +66,15 @@ export class UsernameChangeApplyService {
         [input.appId, username, claim.userId],
       );
       if (collision) throw new ConflictException('That username is already in use.');
-      const [changed] = await tx.query(
+      const [changed] = unwrapQueryRows<{ id: string; updated_at: Date }>(await tx.query(
         `UPDATE identity.users SET username = $1,
            credential_version = credential_version + 1, updated_at = now()
          WHERE id = $2 AND application_id = $3 RETURNING id, updated_at`,
         [username, claim.userId, input.appId],
-      );
+      ));
+      if (!changed) throw new ConflictException('The account state changed. Request a fresh challenge.');
       await revokeUserSessions(tx, {
+        applicationId: input.appId,
         userId: claim.userId!,
         actorUserId: claim.userId!,
         reason: 'credential_changed',

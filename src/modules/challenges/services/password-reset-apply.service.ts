@@ -4,7 +4,7 @@ import { hashPassword } from '../../../auth/password-hashing';
 import { AuditLogService } from '../../security';
 import { PublishDomainEventService } from '../../events/services';
 import { ActionTokenClaimService } from './action-token-claim.service';
-import { assertCredentialVersion, revokeUserSessions, withMutationFallback } from './challenge-mutation.util';
+import { assertCredentialVersion, revokeUserSessions, unwrapQueryRows, withMutationFallback } from './challenge-mutation.util';
 
 @Injectable()
 export class PasswordResetApplyService {
@@ -62,18 +62,20 @@ export class PasswordResetApplyService {
         if (!session)
           throw new ConflictException('The session used to request this reset is no longer active.');
       }
-      const [account] = await tx.query(
+      const [account] = unwrapQueryRows<{ user_id: string }>(await tx.query(
         `UPDATE identity.accounts SET password_hash = $1, updated_at = now()
          WHERE user_id = $2 AND provider_id = 'credential' RETURNING user_id`,
         [passwordHash, userId],
-      );
+      ));
       if (!account) throw new ConflictException('This account has no password credential to reset.');
-      const [changed] = await tx.query(
+      const [changed] = unwrapQueryRows<{ id: string; updated_at: Date }>(await tx.query(
         `UPDATE identity.users SET credential_version = credential_version + 1, updated_at = now()
          WHERE id = $1 RETURNING id, updated_at`,
         [userId],
-      );
+      ));
+      if (!changed) throw new ConflictException('The account state changed. Request a fresh challenge.');
       await revokeUserSessions(tx, {
+        applicationId: input.appId,
         userId,
         actorUserId: userId,
         reason: 'credential_changed',

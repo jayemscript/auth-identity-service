@@ -4,7 +4,7 @@ import { hashPassword } from '../../../auth/password-hashing';
 import { AuditLogService } from '../../security';
 import { PublishDomainEventService } from '../../events/services';
 import { ActionTokenClaimService } from './action-token-claim.service';
-import { assertCredentialVersion, revokeUserSessions, withMutationFallback } from './challenge-mutation.util';
+import { assertCredentialVersion, revokeUserSessions, unwrapQueryRows, withMutationFallback } from './challenge-mutation.util';
 import { isSelfDeletedAccountRecoverable } from '../challenge-rules';
 
 @Injectable()
@@ -56,11 +56,11 @@ export class AccountRecoveryApplyService {
       }))
         throw new ConflictException('This account is not eligible for self-service recovery.');
 
-      const [account] = await tx.query(
+      const [account] = unwrapQueryRows<{ id: string }>(await tx.query(
         `UPDATE identity.accounts SET password_hash = $1, updated_at = now()
          WHERE user_id = $2 AND provider_id = 'credential' RETURNING id`,
         [newPasswordHash, userId],
-      );
+      ));
       if (!account)
         throw new ConflictException('This account has no recoverable password credential.');
 
@@ -72,6 +72,7 @@ export class AccountRecoveryApplyService {
         [userId, input.appId],
       );
       await revokeUserSessions(tx, {
+        applicationId: input.appId,
         userId,
         actorUserId: userId,
         reason: 'credential_changed',
