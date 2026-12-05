@@ -1,8 +1,8 @@
 # Auth and Identity Service
 
-**Version:** v1.0.6 · **License:** MIT
+**Version:** v1.0.7 · **License:** MIT
 
-One API for authentication and identity across your apps. This headless service manages users, sign-in, sessions, and app access, using PostgreSQL for storage and TypeORM for data access. Bring your own frontend and keep business roles and permissions in each app.
+One API for authentication and identity across your apps. This headless service manages app-local accounts, sign-in, sessions, and app credentials, using PostgreSQL for storage and TypeORM for data access. Each account belongs to one app, so matching emails and usernames in different apps remain independent. There are no per-app policy entries or per-credential operation scopes. Bring your own frontend and keep business roles and permissions in each app.
 
 ## Quick start
 
@@ -20,11 +20,12 @@ Set the PostgreSQL connection and application secrets in `.env`, create the data
 ```sh
 node -r ts-node/register -r tsconfig-paths/register ./node_modules/typeorm/cli.js migration:run -d src/database/data-source.ts
 node -r ts-node/register -r tsconfig-paths/register src/modules/system/commands/bootstrap.ts apps docs/examples/bootstrap.apps.example.json
-node -r ts-node/register -r tsconfig-paths/register src/modules/system/commands/bootstrap.ts policies docs/examples/bootstrap.apps-policies.example.json
 # Optional, when you need seeded user accounts
 node -r ts-node/register -r tsconfig-paths/register src/modules/system/commands/bootstrap.ts users docs/examples/bootstrap.users.example.json
 pnpm start:dev
 ```
+
+Seed apps and users with the `apps` and `users` bootstrap commands; there is no separate policy or credential-scope bootstrap step.
 
 Review the setup, authentication, credential, and database guides in the [`web-app`](web-app) documentation site. Run it locally with `cd web-app && pnpm install && pnpm dev`.
 
