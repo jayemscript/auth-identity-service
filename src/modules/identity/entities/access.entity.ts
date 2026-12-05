@@ -25,6 +25,8 @@ export class UserApplicationAccess {
   grantedAt!: Date;
   @Column({ name: 'revoked_at', type: 'timestamptz', nullable: true })
   revokedAt?: Date;
+  @Column({ name: 'revocation_reason', type: 'text', nullable: true })
+  revocationReason?: 'account_deleted';
   @Column({ name: 'email_verified_at', type: 'timestamptz', nullable: true })
   emailVerifiedAt?: Date;
 }

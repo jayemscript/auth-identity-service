@@ -60,3 +60,7 @@ test-e2e-file:
 
 test-e2e-safety:
 	pnpm test:e2e:safety
+
+# Focused service-function unit tests; does not start the API or connect to PostgreSQL.
+test-unit:
+	node ./node_modules/jest/bin/jest.js --config ./test/jest-unit.json --runInBand

@@ -3,30 +3,5 @@
     "name": "Internal Admin",
     "clientType": "internal",
     "slug": "internal-admin"
-  },
-  {
-    "name": "Public E-commerce Web",
-    "clientType": "web",
-    "slug": "public-ecommerce-web"
-  },
-  {
-    "name": "Mobile App",
-    "clientType": "mobile",
-    "slug": "mobile-app"
-  },
-  {
-    "name": "Customer App",
-    "clientType": "mobile",
-    "slug": "customer-app"
-  },
-  {
-    "name": "Workspace Dashboard",
-    "clientType": "web",
-    "slug": "workspace-dashboard"
-  },
-  {
-    "name": "Business Dashboard",
-    "clientType": "web",
-    "slug": "business-dashboard"
   }
 ]

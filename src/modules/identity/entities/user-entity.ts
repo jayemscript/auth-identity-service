@@ -17,6 +17,10 @@ export class User {
   emailVerifiedAt?: Date;
   @Column({ type: 'text', nullable: true }) image?: string;
   @Column({ type: 'citext', unique: true, nullable: true }) username?: string;
+  @Column({ name: 'credential_version', type: 'bigint', default: 0 })
+  credentialVersion!: string;
+  @Column({ name: 'deletion_reason', type: 'text', nullable: true })
+  deletionReason?: 'user_requested' | 'registration_cleanup';
   @Column({ name: 'phone_number', type: 'text', nullable: true }) phoneNumber?: string;
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt!: Date;

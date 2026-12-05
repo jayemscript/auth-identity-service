@@ -58,7 +58,7 @@ BETTER_AUTH_SECRET=replace-with-a-random-secret-of-at-least-32-characters
 JWT_SECRET=replace-with-a-different-random-secret
 API_KEY=replace-with-a-separate-service-api-key
 LOGIN_SUBJECT_HMAC_SECRET=replace-with-a-separate-random-secret
-CHALLENGE_PROOF_SECRET=replace-with-a-separate-random-secret
+CHALLENGE_SECRET=replace-with-a-separate-random-secret-of-at-least-32-characters
 # Optional shared rate-limit counters; the service uses process memory without Redis
 REDIS_URL=redis://localhost:6379
 REDIS_PASSWORD=

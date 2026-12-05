@@ -28,6 +28,6 @@ import { EventsModule } from '../events/events.module';
     UserSessionGuard,
     SessionIpBindingService,
   ],
-  exports: [SessionIpBindingService],
+  exports: [JwtModule, SessionIpBindingService],
 })
 export class AuthModule {}

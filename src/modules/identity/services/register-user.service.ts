@@ -10,6 +10,7 @@ import { withBetterAuthTransaction } from '../../../common/database';
 import { RegistrationResponseDto } from '../dtos';
 import { SecurityRulesService, AuditLogService } from '../../security';
 import { PublishDomainEventService } from '../../events/services';
+import { PolicyResolverService } from '../../policies';
 
 export interface RegisterUserInput {
   name: string;
@@ -54,22 +55,39 @@ export class RegisterUserService {
     private readonly securityRules: SecurityRulesService,
     private readonly auditLog: AuditLogService,
     private readonly publishEvent: PublishDomainEventService,
+    private readonly policyResolver?: PolicyResolverService,
   ) {}
 
   async execute(input: RegisterUserInput): Promise<RegistrationResponseDto> {
     const manager = this.dataSource.manager;
     const app = await manager.query(
-      `SELECT id, status FROM apps.applications WHERE id = $1`,
+      `SELECT id, slug, status FROM apps.applications WHERE id = $1`,
       [input.applicationId],
     );
     if (!app.length || app[0].status !== 'active')
       throw new ForbiddenException(
         'This app could not be found or is currently unavailable.',
       );
+    const policy = this.policyResolver
+      ? await this.policyResolver.execute(manager, app[0].id)
+      : {};
+    const managedEmailVerification = policy['email_verification.mode'] === 'managed';
+    if (managedEmailVerification && input.verifiedEmail)
+      throw new ForbiddenException(
+        'Managed email verification must be completed through a challenge.',
+      );
     if (input.ipAddress)
       await this.securityRules.checkIp(manager, { applicationId: app[0].id, ipAddress: input.ipAddress, operation: 'registration' });
     await this.securityRules.checkEmailDomain(manager, { applicationId: app[0].id, email: input.email });
     const verified = input.verifiedEmail?.trim().toLowerCase() === input.email.trim().toLowerCase();
+    if (
+      policy['email_verification.required'] === true &&
+      !managedEmailVerification &&
+      !verified
+    )
+      throw new ForbiddenException(
+        'This app requires an externally verified email address during registration.',
+      );
     if (input.verifiedEmail && !verified)
       throw new ForbiddenException('The verified email must match the account email address.');
 

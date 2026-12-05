@@ -45,6 +45,7 @@ const apiLinks = [
   { title: "Auth sessions", href: "/docs/api/auth/sessions" },
   { title: "Identity", href: "/docs/api/identity" },
   { title: "App access", href: "/docs/api/identity/app-access" },
+  { title: "Challenges", href: "/docs/api/challenges" },
 ];
 
 const internalLinks = [

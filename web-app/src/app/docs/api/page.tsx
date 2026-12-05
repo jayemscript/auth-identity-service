@@ -26,6 +26,10 @@ export default function ApiReferencePage() {
               <h2 className="font-semibold text-foreground">Identity</h2>
               <p className="mt-1 text-sm leading-6 text-muted-foreground">Register accounts, confirm app email proof, and check access.</p>
             </Link>
+            <Link className="rounded-xl border border-border bg-card p-4 transition hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" href="/docs/api/challenges">
+              <h2 className="font-semibold text-foreground">Challenges</h2>
+              <p className="mt-1 text-sm leading-6 text-muted-foreground">Choose one challenge at a time. Each purpose has its own paginated issue, verify, and apply guide.</p>
+            </Link>
           </div>
         </DocSection>
 
@@ -33,7 +37,7 @@ export default function ApiReferencePage() {
           <p>Use your service URL, a registered app slug, and an active app credential. Replace the sample values in each command with your own. Keep the credential private. Every request except the public signing-key request uses the app headers shown here.</p>
           <CodeBlock label="App request headers">{"X-App-Id: your-app-slug\nX-API-Key: your-credential-id.your-secret\nContent-Type: application/json"}</CodeBlock>
           <p><code>X-App-Id</code> selects the app by slug. <code>X-API-Key</code> authenticates the backend and must be the app’s one-time-issued <code>credential-id.secret</code> value. An app credential also needs the scope listed for an endpoint.</p>
-          <p>For a local service, the base URL is <code>http://localhost:7000</code>. Use the <code>API_KEY</code> configured in the service’s private <code>.env</code> as a fallback when you do not have an app credential. Include an active app slug for <code>/v1</code> requests. This shared key works across apps and does not enforce per-credential scopes.</p>
+          <p>For a local service, the base URL is <code>http://localhost:7000</code>. Legacy endpoints that list the shared <code>API_KEY</code> accept it with an active app slug. The Challenges API and action-token operations require a scoped app credential.</p>
           <Callout title="Protected session requests">
             <p>Session self-service and logout also require <code>Authorization: Bearer your-access-token</code>. The token must be active and issued for the same app slug in <code>X-App-Id</code>.</p>
           </Callout>

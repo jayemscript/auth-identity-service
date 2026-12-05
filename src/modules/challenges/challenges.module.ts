@@ -1,8 +1,60 @@
 import { Module } from '@nestjs/common';
-import { CHALLENGE_HANDLERS } from './challenge.types';
-import { ChallengeHandlerRegistry, InvitationChallengeHandler, MagicLinkChallengeHandler, MfaChallengeHandler } from './challenge-handler.registry';
-import { ChallengeCatalogService, ChallengeLifecycleService } from './services';
-import { ConfigService } from '@nestjs/config';
+import { AuthModule } from '../auth/auth.module';
+import { SecurityModule } from '../security';
+import { EventsModule } from '../events/events.module';
+import { PolicyModule } from '../policies';
+import { RateLimiterModule } from '../rate-limiter';
+import { ApiKeyGuard } from '../auth/guards/api-key.guard';
+import { UserSessionGuard } from '../auth/guards/user-session.guard';
+import { ChallengeController } from './controllers/challenge.controller';
+import { AccountDeletionController } from './controllers/account-deletion.controller';
+import { AccountRecoveryController } from './controllers/account-recovery.controller';
+import { EmailChangeController } from './controllers/email-change.controller';
+import { PasswordResetController } from './controllers/password-reset.controller';
+import { UsernameChangeController } from './controllers/username-change.controller';
+import { OptionalUserSessionGuard } from './guards/optional-user-session.guard';
+import { IdentityAppGuard } from './guards/identity-app.guard';
+import { ActionTokenClaimService } from './services/action-token-claim.service';
+import { AccountDeletionApplyService } from './services/account-deletion-apply.service';
+import { AccountRecoveryApplyService } from './services/account-recovery-apply.service';
+import { ChallengeCryptographyService } from './services/challenge-cryptography.service';
+import { ChallengeIssueService } from './services/challenge-issue.service';
+import { ChallengeStoreService } from './services/challenge-store.service';
+import { ChallengeVerificationService } from './services/challenge-verification.service';
+import { EmailChangeApplyService } from './services/email-change-apply.service';
+import { EmailVerificationApplyService } from './services/email-verification-apply.service';
+import { PasswordResetApplyService } from './services/password-reset-apply.service';
+import { UsernameChangeApplyService } from './services/username-change-apply.service';
+import { ChallengeOtpRepository } from './repositories/challenge-otp.repository';
 
-@Module({providers:[{provide:'CHALLENGE_SECRET_CHECK',inject:[ConfigService],useFactory:(config:ConfigService)=>config.getOrThrow<string>('CHALLENGE_PROOF_SECRET')},ChallengeCatalogService,ChallengeLifecycleService,ChallengeHandlerRegistry,InvitationChallengeHandler,MagicLinkChallengeHandler,MfaChallengeHandler,{provide:CHALLENGE_HANDLERS,useFactory:(...handlers)=>handlers,inject:[InvitationChallengeHandler,MagicLinkChallengeHandler,MfaChallengeHandler]}],exports:[ChallengeCatalogService,ChallengeLifecycleService,ChallengeHandlerRegistry]})
+@Module({
+  imports: [AuthModule, SecurityModule, EventsModule, PolicyModule, RateLimiterModule],
+  controllers: [
+    ChallengeController,
+    PasswordResetController,
+    EmailChangeController,
+    UsernameChangeController,
+    AccountDeletionController,
+    AccountRecoveryController,
+  ],
+  providers: [
+    ApiKeyGuard,
+    UserSessionGuard,
+    OptionalUserSessionGuard,
+    IdentityAppGuard,
+    ChallengeCryptographyService,
+    ChallengeStoreService,
+    ChallengeOtpRepository,
+    ChallengeIssueService,
+    ChallengeVerificationService,
+    ActionTokenClaimService,
+    EmailVerificationApplyService,
+    PasswordResetApplyService,
+    EmailChangeApplyService,
+    UsernameChangeApplyService,
+    AccountDeletionApplyService,
+    AccountRecoveryApplyService,
+  ],
+  exports: [EmailVerificationApplyService],
+})
 export class ChallengesModule {}

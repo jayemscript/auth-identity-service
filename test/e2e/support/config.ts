@@ -166,7 +166,6 @@ export const E2E_SCOPES = [
   'sessions:read:self',
   'app-access:check',
   'users:register',
-  'users:create',
   'users:verify-email',
 ];
 

@@ -2,7 +2,7 @@
 
 **Status:** Proposed specification  
 **Purpose:** Add enrolled factors and enforce them before a service session is issued.  
-**Dependencies:** S01 proof store/callback, S02 session finalizer, app origins, installed SimpleWebAuthn server package.
+**Dependencies:** S01 OTP database and process-memory token challenge engine, S02 session finalizer, app WebAuthn settings, installed SimpleWebAuthn server package.
 
 ## Current behavior and target
 
@@ -14,7 +14,7 @@ PIN and biometric checks happen locally on the user's authenticator during WebAu
 
 ## Configuration
 
-Per-app JSON controls allowed methods and WebAuthn RP ID, accepted origins, issuer, and enrollment callback. Existing mfa.required and mfa.methods become enforced after explicit opt-in and an enrollment path. Keep defaults off for existing apps. SMS requires a verified phone and an alternative factor for apps that require MFA.
+App policy and trusted service configuration control allowed methods and WebAuthn RP ID, accepted origins, and issuer. Do not add S01 challenge callbacks or app challenge JSON. Existing mfa.required and mfa.methods become enforced after explicit opt-in and an enrollment path. Keep defaults off for existing apps. SMS requires a separately verified phone and an alternative factor for apps that require MFA. The consuming backend receives app-delivered SMS proof from the challenge issue response and sends the text.
 
 ## API contract
 
@@ -33,7 +33,7 @@ Require purpose-scoped app credentials, never the shared service key. Return sec
 
 ## Business rules
 
-Encrypt pending and active TOTP secrets with an operator-managed key. Enrollment activates only after a valid code. Track accepted time step and reject replay. SMS delivery uses S01 callback. A phone is eligible only after its ownership challenge. Changing the number requires fresh verification.
+Encrypt pending and active TOTP secrets with an operator-managed key. Enrollment activates only after a valid code. Track accepted time step and reject replay. SMS delivery is owned by the consuming app backend using the proof returned by the service. A phone is eligible only after its ownership challenge. Changing the number requires fresh verification.
 
 Use SimpleWebAuthn option generation and verification with the app's RP ID and exact allowed origins. Bind each ceremony to app, user, operation, expiry, and session or pending-auth continuation. Require user presence and policy-required user verification. Reject mismatched RP, origin, subject, operation, nonce, expired or replayed ceremonies, and duplicate credential IDs.
 
@@ -43,7 +43,7 @@ Primary authentication returns a short-lived continuation when MFA is required. 
 
 ## ERD
 
-Ceremony nonces, SMS codes, and pending continuations live in S01 ephemeral storage.
+Token ceremony nonces and pending continuations use S01 process memory and require one service instance. OTP proof digests use the S01 PostgreSQL table. A restart clears token continuations; callers must restart the ceremony and request fresh proof.
 
 ~~~mermaid
 erDiagram
@@ -87,11 +87,11 @@ erDiagram
 
 ## Constraints and migration
 
-Add phone_verified_at and normalized factor/recovery-code tables. Use FKs to user and app, factor-type/status checks, unique passkey credential ID per app/RP, and indexes for active factors by app/user and unused recovery codes. Store encrypted TOTP secret, WebAuthn public key and counter, and keyed code digests. Keep app enrollment state normalized. Keep factor allowlists and WebAuthn settings in validated app JSON. Reuse existing mfa.required and mfa.methods policy definitions for enforcement. Do not change immutable existing app values. Provide opt-in only after enrollment can be completed.
+Add phone_verified_at and normalized factor/recovery-code tables. Use FKs to user and app, factor-type/status checks, unique passkey credential ID per app/RP, and indexes for active factors by app/user and unused recovery codes. Store encrypted TOTP secret, WebAuthn public key and counter, and keyed code digests. Keep app enrollment state normalized. Keep factor allowlists and WebAuthn settings in app policy or trusted service configuration. Reuse existing mfa.required and mfa.methods policy definitions for enforcement. Do not change immutable existing app values. Provide opt-in only after enrollment can be completed.
 
 ## Postman walkthrough
 
-Use a bootstrapped user, app credential with mfa:enroll/mfa:verify/mfa:manage, callback capture, and a browser virtual authenticator for successful WebAuthn ceremonies.
+Use a bootstrapped user, app credential with mfa:enroll/mfa:verify/mfa:manage, Postman for HTTP request/error cases, and a browser virtual authenticator for successful WebAuthn ceremonies. No S01 callback capture is required.
 
 1. Enroll TOTP and verify activation. Replay the accepted code and confirm rejection.
 2. Confirm SMS refuses an unverified phone. Test delivery acknowledgment, expiry, wrong code, and replay.

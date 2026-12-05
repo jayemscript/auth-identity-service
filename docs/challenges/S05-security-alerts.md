@@ -83,7 +83,7 @@ erDiagram
 
 ## Constraints and migration
 
-Add last_successful_login_at to the user/app grant. Use the existing unique app/user/device digest and unique endpoint/event delivery constraint. Add both alert event types to TypeScript catalog and **events.event_catalog** in a forward migration before endpoint subscription. Store the default-off dormancy threshold in validated app JSON. Do not add challenge configuration to the database policy catalog. Implement a worker for pending outbox rows with secret resolution, signature, timeout, bounded retry/backoff, attempt count, and terminal status. No challenge proof table is needed.
+Add last_successful_login_at to the user/app grant. Use the existing unique app/user/device digest and unique endpoint/event delivery constraint. Add both alert event types to TypeScript catalog and **events.event_catalog** in a forward migration before endpoint subscription. Store the default-off dormancy threshold in an app-scoped policy. Use the existing event outbox and webhook delivery worker for signed event delivery, retries, and terminal status. No challenge proof table or S01 callback configuration is needed.
 
 ## Postman walkthrough
 

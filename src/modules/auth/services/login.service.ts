@@ -49,12 +49,15 @@ export class LoginService {
     );
     if (!appRow) throw new UnauthorizedException('This app could not be found or is currently unavailable.');
     const [knownUser] = await this.dataSource.query(
-      `SELECT id FROM identity.users
+      `SELECT id, credential_version FROM identity.users
        WHERE deleted_at IS NULL AND (lower(email) = $1 OR lower(username) = $1)
        LIMIT 1`,
       [identifier],
     );
     const subject = knownUser?.id ?? identifier;
+    const credentialVersionAtPasswordCheck = knownUser
+      ? String(knownUser.credential_version ?? 0)
+      : null;
     const identifierHash = digestLoginSubject(subject, digestSecret);
     if (input.ipAddress)
       await this.securityRules.checkIp(this.dataSource.manager, { applicationId: appRow.id, ipAddress: input.ipAddress, operation: 'login' });
@@ -137,7 +140,7 @@ export class LoginService {
             'This app could not be found or is currently unavailable.',
           );
         const [activeUser] = await tx.query(
-          `SELECT id FROM identity.users
+          `SELECT id, credential_version FROM identity.users
            WHERE id = $1 AND deleted_at IS NULL
            FOR UPDATE`,
           [result.user.id],
@@ -145,6 +148,14 @@ export class LoginService {
         if (!activeUser)
           throw new UnauthorizedException(
             'This account is currently unavailable. Contact the app administrator for help.',
+          );
+        if (
+          knownUser &&
+          (knownUser.id !== result.user.id ||
+            String(activeUser.credential_version ?? 0) !== credentialVersionAtPasswordCheck)
+        )
+          throw new UnauthorizedException(
+            'The email, username, or password is incorrect.',
           );
         const appPolicy = await this.policyResolver.execute(tx, app.id);
         const loginIp = normalizeIpAddress(input.ipAddress);

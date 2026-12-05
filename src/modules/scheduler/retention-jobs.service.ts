@@ -6,6 +6,22 @@ import { ScheduledJobRunner, ScheduledJobResult } from './scheduled-job-runner.s
 const BATCH_SIZE = 500;
 const MAX_BATCHES_PER_RUN = 20;
 
+const DELETE_EXPIRED_OTP_CHALLENGES = `
+  WITH expired AS (
+    SELECT challenge_id
+    FROM challenges.otp_challenges
+    WHERE expires_at < now()
+    ORDER BY expires_at, challenge_id
+    LIMIT $1
+    FOR UPDATE SKIP LOCKED
+  ), deleted AS (
+    DELETE FROM challenges.otp_challenges otp
+    USING expired
+    WHERE otp.challenge_id = expired.challenge_id
+    RETURNING 1
+  )
+  SELECT count(*)::int AS deleted_count FROM deleted`;
+
 const ARCHIVE_EXPIRED_SESSIONS = `
   WITH selected AS (
     SELECT id
@@ -156,7 +172,7 @@ const ARCHIVE_NEVER_USED_REGISTRATIONS = `
     FOR UPDATE OF users SKIP LOCKED
   ), archived AS (
     UPDATE identity.users users
-    SET deleted_at = now()
+    SET deleted_at = now(), deletion_reason = 'registration_cleanup'
     FROM selected
     WHERE users.id = selected.id AND users.deleted_at IS NULL
     RETURNING 1
@@ -175,6 +191,20 @@ export class RetentionJobsService {
   cleanupSessions(): Promise<void> {
     return this.jobs.run('cleanup-expired-sessions', async (manager) => ({
       sessionsArchived: await this.archiveInBatches(manager, ARCHIVE_EXPIRED_SESSIONS),
+    }));
+  }
+
+  @Cron('50 * * * *', {
+    name: 'cleanup-expired-challenge-otps',
+    timeZone: 'UTC',
+    waitForCompletion: true,
+  })
+  cleanupExpiredChallengeOtps(): Promise<void> {
+    return this.jobs.run('cleanup-expired-challenge-otps', async (manager) => ({
+      expiredOtpChallengesDeleted: await this.archiveInBatches(
+        manager,
+        DELETE_EXPIRED_OTP_CHALLENGES,
+      ),
     }));
   }
 

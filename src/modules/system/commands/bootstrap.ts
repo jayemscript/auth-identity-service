@@ -5,16 +5,10 @@ import { AppDataSource } from '../../../database/data-source';
 import { auth } from '../../../auth/better-auth';
 import { withBetterAuthTransaction } from '../../../common/database';
 import { issueApplicationCredential } from './application-credential';
-
-const STARTER_SCOPES = [
-  'auth:login',
-  'tokens:verify',
-  'tokens:refresh',
-  'sessions:read:self',
-  'sessions:revoke:self',
-  'app-access:check',
-  'users:register',
-];
+import {
+  BOOTSTRAP_STARTER_SCOPES,
+  missingBootstrapScopes,
+} from './starter-scopes';
 
 interface AppSeed {
   name: string;
@@ -106,6 +100,37 @@ async function bootstrapApps(path: string | undefined): Promise<void> {
             throw new Error(
               `App ${app.slug} is already registered with different metadata`,
             );
+          // Bootstrap inserts the app and its original credential in one transaction.
+          const [original] = await tx.query(
+            `WITH original_credential AS (
+               SELECT c.id, c.revoked_at, c.expires_at, count(*) OVER () AS matches
+               FROM apps.application_credentials c
+               JOIN apps.applications a ON a.id = c.application_id
+               WHERE a.id = $1 AND a.status = 'active'
+                 AND c.name = (a.slug::text || '-bootstrap')
+                 AND c.created_at = a.created_at
+             )
+             SELECT original.id, original.revoked_at, original.expires_at,
+                    original.matches,
+                    COALESCE(array_agg(scope.scope) FILTER (WHERE scope.scope IS NOT NULL), '{}') AS scopes
+             FROM original_credential original
+             LEFT JOIN apps.application_credential_scopes scope ON scope.credential_id = original.id
+             GROUP BY original.id, original.revoked_at, original.expires_at, original.matches`,
+            [existing.id],
+          );
+          if (original && Number(original.matches) === 1 && !original.revoked_at &&
+            (!original.expires_at || new Date(original.expires_at) > new Date())) {
+            const missingScopes = missingBootstrapScopes(
+              Array.isArray(original.scopes) ? original.scopes : [],
+            );
+            if (missingScopes.length)
+              await tx.query(
+                `INSERT INTO apps.application_credential_scopes (credential_id, scope)
+                 SELECT $1, scopes.scope FROM unnest($2::text[]) AS scopes(scope)
+                 ON CONFLICT (credential_id, scope) DO NOTHING`,
+                [original.id, missingScopes],
+              );
+          }
           continue;
         }
 
@@ -127,7 +152,7 @@ async function bootstrapApps(path: string | undefined): Promise<void> {
           tx,
           applicationId,
           `${app.slug}-bootstrap`,
-          STARTER_SCOPES,
+          BOOTSTRAP_STARTER_SCOPES,
         );
         issued.push({ slug: app.slug, value: credential.value });
       }

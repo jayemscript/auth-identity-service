@@ -1,8 +1,8 @@
 # S02 · Authentication challenges
 
 **Status:** Proposed specification  
-**Purpose:** Add app-opt-in passwordless sign-in and new-device verification on S01's proof store.  
-**Dependencies:** S01 registry/callback, app grants and policies, device recognition, shared session finalizer.
+**Purpose:** Add app-opt-in passwordless sign-in and new-device verification on S01's simple challenge engine.  
+**Dependencies:** S01 typed purpose registry, PostgreSQL OTP storage, single-process token storage, app grants and policies, device recognition, shared session finalizer.
 
 ## Current behavior and target
 
@@ -12,23 +12,23 @@ Add email OTP sign-in, magic-link sign-in, and OTP/link verification for a new d
 
 ## Configuration
 
-Per-app JSON enables email OTP, magic link, and new-device email verification, selects link/OTP, sets callback and approved app confirmation route, and constrains expiry. Existing auth.methods controls allowed methods. Account approval, IP rules, device policy, MFA, and session limits remain enforced. New methods default off. Require scoped app credentials and reject the shared service key.
+App policies enable email OTP, magic-link token proofs, and new-device email verification. The consuming backend receives the proof in the issue response and owns delivery and confirmation pages. Use the S01 issue → verify → apply shape and fixed typed-registry method defaults; do not add a callback receiver or challenge app JSON. Existing auth.methods controls allowed methods. Account approval, IP rules, device policy, MFA, and session limits remain enforced. New methods default off. Require scoped app credentials and reject the shared service key.
 
 ## API contract
 
 | POST route | Scope | Request | Result |
 | --- | --- | --- | --- |
 | /v1/auth/passwordless/email-otp | auth:passwordless | email, optional deviceId | Opaque 202 metadata |
-| /v1/auth/passwordless/magic-link | auth:passwordless | email, approved callback key | Opaque 202 metadata |
+| /v1/auth/passwordless/magic-link | auth:passwordless | email, optional deviceId | Opaque 202 metadata |
 | /v1/auth/passwordless/{challengeId}/complete | auth:passwordless | proof, deviceId | Existing token-pair envelope after finalization |
 | /v1/auth/device-verification | auth:device-verify | Primary-auth continuation or recent session, method | 202 metadata |
 | /v1/auth/device-verification/{challengeId}/complete | auth:device-verify | Proof and the same continuation or session | Finalized session result |
 
-Use JSON POST bodies and the shared response envelope. Return the same 202 shape for unknown and ineligible identities. Use generic invalid-proof errors, 400 validation, 401 proof/authentication, 403 scope/policy denial, 409 session cap, 429 with Retry-After, and 503 when the challenge store is unavailable. Do not put proof in query parameters. A magic-link GET opens an app confirmation page only. The app backend redeems after explicit user confirmation with POST.
+Use JSON POST bodies and the shared response envelope. Return the same 202 shape for unknown and ineligible identities. Use generic invalid-proof errors, 400 validation, 401 authentication, 403 scope/policy denial, 409 session cap, 429 with Retry-After, and 503 when challenge storage is unavailable. Do not put proof in query parameters. A consuming app may build an app-owned confirmation page; it submits proof through the verification POST after explicit user confirmation.
 
 ## Business rules
 
-Bind each proof to app, user, method, current credential version, active grant, expiry, and a browser transaction ID when same-browser completion is required. Require approved app-owned callback origins. If cross-device handoff is supported, make the user confirm it through an explicit app operation. Do not auto-create users during issue or completion.
+Bind each proof to app, user, method, current credential version, active grant, expiry, and a browser transaction ID when same-browser completion is required. If cross-device handoff is supported, make the user confirm it through an explicit app operation. Do not auto-create users during issue or completion.
 
 Completion consumes proof once and rechecks user state, app grant, email approval, credential version, IP rules, device policy, MFA, and session cap under the shared finalizer. A pending MFA or device check cannot leave a usable Better Auth session. Sign service tokens only after the final session transaction commits. Record new device only after successful finalization.
 
@@ -38,7 +38,7 @@ Password reset and sign-in can race. Capture credential version before password 
 
 ## ERD
 
-Proof challenges and pending continuations are ephemeral in S01 storage.
+OTP challenges use S01 PostgreSQL storage. Token proofs and action-token continuations use S01's bounded process memory and disappear on restart; token-based sign-in therefore requires one service instance until a later distributed challenge store is explicitly designed.
 
 ~~~mermaid
 erDiagram
@@ -81,17 +81,17 @@ erDiagram
 
 ## Constraints and migration
 
-Reuse existing grants, sessions, and app/user device digest uniqueness. Add the credential version and per-grant login timestamp if S01 has not. Add partial active-grant lookup index only if current unique index does not serve finalization. Keep method enablement and callback settings in per-app JSON. If auth.methods needs an email OTP enum, add only that recognized value to the TypeScript catalog and forward migration. Do not modify immutable existing app entries. Refactor password login through the common finalizer without changing current token shape when JSON options are disabled.
+Reuse existing grants, sessions, and app/user device digest uniqueness. Add the credential version and per-grant login timestamp if S01 has not. Add partial active-grant lookup index only if current unique index does not serve finalization. Keep method enablement in app policies and the typed purpose registry. If auth.methods needs an email OTP enum, add only that recognized value to the TypeScript catalog and forward migration. Refactor password login through the common finalizer without changing current token shape when the new methods are disabled.
 
 ## Postman walkthrough
 
-Use bootstrapped test users, an app credential with auth:passwordless and auth:device-verify, and the loopback callback receiver.
+Use bootstrapped test users and an app credential with auth:passwordless and auth:device-verify. Postman can submit the proof returned by issue directly; no delivery receiver is required for the API contract.
 
 1. Request OTP for known and unknown emails. Compare 202 shapes and confirm no identity is created.
 2. Complete valid OTP and verify tokens appear only after a session is committed.
 3. Request a magic link. GET its confirmation page and verify proof remains unconsumed. Complete only through explicit POST.
 4. Require new-device proof. Confirm sign-in returns no normal token before proof and exactly one session afterward.
-5. Exercise revoked grants, deletion, approval denial, wrong app/user, expiry, replay, parallel completion, password-reset/login race, Redis loss and memory restart.
+5. Exercise revoked grants, deletion, approval denial, wrong app/user, expiry, replay, parallel completion, password-reset/login race, and process-memory restart. OTP proofs should remain verifiable across a restart while token proofs should require reissue.
 
 ## References
 

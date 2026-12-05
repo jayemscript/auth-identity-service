@@ -15,6 +15,36 @@ export const EVENT_CATALOG = [
     payloadFields: ['userId'],
   },
   {
+    name: 'user.email.verified',
+    description: 'A user verified an email address for an app grant.',
+    payloadFields: ['userId', 'source'],
+  },
+  {
+    name: 'user.email.changed',
+    description: 'A user changed their verified email address.',
+    payloadFields: ['userId', 'source'],
+  },
+  {
+    name: 'user.username.changed',
+    description: 'A user changed their username.',
+    payloadFields: ['userId', 'source'],
+  },
+  {
+    name: 'user.password.changed',
+    description: 'A user changed their password.',
+    payloadFields: ['userId', 'source'],
+  },
+  {
+    name: 'user.deleted',
+    description: 'A user self-deleted their identity.',
+    payloadFields: ['userId', 'source'],
+  },
+  {
+    name: 'user.restored',
+    description: 'A user restored an eligible identity or app grant.',
+    payloadFields: ['userId', 'source'],
+  },
+  {
     name: 'session.created',
     description: 'A session was created after a successful login.',
     payloadFields: ['sessionId', 'userId'],

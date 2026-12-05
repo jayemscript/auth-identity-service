@@ -13,10 +13,13 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { Reflector } from '@nestjs/core';
 import { verifyApiKey } from '../../../common/security';
 import {
+  APP_CREDENTIAL_ONLY,
   APP_ANY_SCOPES,
+  APP_SCOPE_PARAM,
   APP_SCOPES,
   hasAnyRequiredScope,
   hasRequiredScopes,
+  resolvePurposeScope,
 } from '../../../common/security/app-scopes';
 import {
   DEFAULT_ROUTE_LIMIT,
@@ -45,6 +48,13 @@ export class ApiKeyGuard implements CanActivate {
       );
 
     if (verifyApiKey(process.env.API_KEY ?? '', supplied)) {
+      const credentialOnly =
+        Reflect.getMetadata(APP_CREDENTIAL_ONLY, context.getHandler()) === true ||
+        Reflect.getMetadata(APP_CREDENTIAL_ONLY, context.getClass()) === true;
+      if (credentialOnly)
+        throw new ForbiddenException(
+          'This operation requires a purpose-scoped app credential.',
+        );
       if (request.rateLimitOverride !== undefined)
         throw new ForbiddenException(
           'The service API key cannot override an app rate limit. Use an app credential with the rate-limit:override scope.',
@@ -117,7 +127,22 @@ export class ApiKeyGuard implements CanActivate {
       APP_ANY_SCOPES,
       [context.getHandler(), context.getClass()],
     ) ?? [];
+    const scopeParam = this.reflector.getAllAndOverride<'purpose'>(
+      APP_SCOPE_PARAM,
+      [context.getHandler(), context.getClass()],
+    );
+    const purposeParam = scopeParam
+      ? request.params?.[scopeParam]
+      : undefined;
+    const purposeScope = typeof purposeParam === 'string'
+      ? resolvePurposeScope(purposeParam)
+      : undefined;
+    if (scopeParam && !purposeScope)
+      throw new ForbiddenException(
+        'This API credential does not have permission to use this operation.',
+      );
     const requiredScopes = configuredRequiredScopes ??
+      (scopeParam ? (purposeScope ? [purposeScope] : []) : undefined) ??
       (anyRequiredScopes.length > 0 ? [] : ['auth:use']);
     const scopes = credential.scopes as string[];
     const override = request.rateLimitOverride;

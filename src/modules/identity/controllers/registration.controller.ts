@@ -11,12 +11,15 @@ import {
 import type { Request } from 'express';
 import { ApiKeyGuard } from '../../auth/guards/api-key.guard';
 import { RegisterUserService } from '../services/register-user.service';
-import { RegisterUserDto, VerifyRegistrationEmailDto } from '../dtos';
+import { RegisterUserDto } from '../dtos';
 import { successResponse } from '../../../common';
 import {
   RequireAnyAppScopes,
+  RequireAppCredentialOnly,
   RequireAppScopes,
 } from '../../../common/security';
+import { ChallengeActionDto } from '../../challenges/dtos/challenge-action.dto';
+import { EmailVerificationApplyService } from '../../challenges/services/email-verification-apply.service';
 
 type RegistrationRequest = Request & {
   applicationCredential?: {
@@ -29,7 +32,10 @@ type RegistrationRequest = Request & {
 @Controller('v1/registration')
 @UseGuards(ApiKeyGuard)
 export class RegistrationController {
-  constructor(private readonly registerUser: RegisterUserService) {}
+  constructor(
+    private readonly registerUser: RegisterUserService,
+    private readonly verifyEmailChallenge: EmailVerificationApplyService,
+  ) {}
 
   @Post()
   @RequireAnyAppScopes('users:register', 'users:create')
@@ -49,15 +55,17 @@ export class RegistrationController {
 
   @Put(':userId/email-verification')
   @RequireAppScopes('users:verify-email')
+  @RequireAppCredentialOnly()
   async verifyEmail(
     @Param('userId') userId: string,
-    @Body() body: VerifyRegistrationEmailDto,
+    @Body() body: ChallengeActionDto,
     @Req() request: RegistrationRequest,
   ) {
-    const result = await this.registerUser.verifyEmail({
+    const result = await this.verifyEmailChallenge.execute({
       userId,
-      verifiedEmail: body.verifiedEmail,
-      applicationId: request.applicationCredential?.appId ?? '',
+      appId: request.applicationCredential?.appId ?? '',
+      challengeId: body.challengeId,
+      actionToken: body.actionToken,
     });
     return successResponse('The email address was verified for this app.', result);
   }

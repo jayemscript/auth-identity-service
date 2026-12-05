@@ -161,6 +161,28 @@ export const POLICY_DEFINITIONS: readonly PolicyDefinition[] = [
     defaultValue: false,
     availability: 'available',
   },
+  {
+    key: 'email_verification.mode',
+    valueType: 'string',
+    scope: 'application',
+    defaultValue: 'external',
+    availability: 'available',
+    allowedValues: ['external', 'managed'],
+  },
+  {
+    key: 'identity.management',
+    valueType: 'boolean',
+    scope: 'application',
+    defaultValue: false,
+    availability: 'available',
+  },
+  {
+    key: 'account.allow_reregistration',
+    valueType: 'boolean',
+    scope: 'application',
+    defaultValue: false,
+    availability: 'available',
+  },
 ];
 
 export const POLICY_DEFAULTS = Object.fromEntries(

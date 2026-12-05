@@ -49,6 +49,7 @@ export default function AppAccessApiPage() {
 
         <ApiModulePagination
           previous={{ title: "Identity API", href: "/docs/api/identity" }}
+          next={{ title: "Challenges API", href: "/docs/api/challenges" }}
         />
       </div>
     </DocsPage>

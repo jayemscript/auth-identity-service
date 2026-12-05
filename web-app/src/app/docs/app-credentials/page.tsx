@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 
 import { Callout, CodeBlock, DocSection, DocsPage } from "@/components/site/docs-layout";
 
@@ -16,7 +17,7 @@ export default function AppCredentialsPage() {
       <div className="space-y-10">
         <DocSection title="The starter credential">
           <p><code>bootstrap_apps</code> registers each app and issues its starter credential in the same database transaction. The command prints the app slug and full <code>&lt;credential-id&gt;.&lt;secret&gt;</code> once after commit. Save the value in the consuming backend’s private secret store at that time.</p>
-          <p>Starter scopes cover sign-in, token verification and refresh, session self-service, app-access checks, and account registration. Prefer a separate scoped credential for each consuming backend so you can limit access and revoke it independently. The service-wide `API_KEY` also works as a fallback, but it applies across apps and bypasses per-credential scopes.</p>
+          <p>Starter scopes cover sign-in, token verification and refresh, session self-service, app-access checks, registration, and the S01 identity challenges. An older credential may lack the challenge scopes. Issue a dedicated credential when a backend needs only one operation.</p>
         </DocSection>
 
         <DocSection title="Issue a scoped credential">
@@ -30,7 +31,9 @@ export default function AppCredentialsPage() {
         </DocSection>
 
         <DocSection title="Choose the minimum scopes">
-          <p>Common scopes include `auth:login`, `tokens:verify`, `tokens:refresh`, `sessions:read:self`, `sessions:revoke:self`, and `app-access:check`. Registration accepts `users:register` or `users:create`. Confirming an email for an app requires `users:verify-email`.</p>
+          <p>Common scopes include `auth:login`, `tokens:verify`, `tokens:refresh`, `sessions:read:self`, `sessions:revoke:self`, and `app-access:check`. Registration accepts `users:register` or `users:create`. S01 challenge scopes are `users:verify-email`, `users:reset-password`, `users:change-email`, `users:change-username`, `users:delete-account`, and `users:restore-account`. Email, username, password reset, and deletion operations also follow the configured identity-app restriction.</p>
+          <CodeBlock label="Email verification credential">{"make issue-app-credential APP_SLUG=example-app CREDENTIAL_NAME=email-verification SCOPES=users:verify-email"}</CodeBlock>
+          <p>Use the returned credential with the same app slug. The Challenges API and action-token operations require a scoped app credential. <Link className="underline decoration-primary/50 underline-offset-4 hover:text-foreground" href="/docs/api/challenges">Challenge scopes and requests</Link></p>
           <p>Store separate credentials for distinct backends when they need different access. This lets you rotate or revoke one backend without affecting the others.</p>
         </DocSection>
 
