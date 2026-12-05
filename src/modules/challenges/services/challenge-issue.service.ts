@@ -133,12 +133,15 @@ export class ChallengeIssueService {
     if (input.purpose === 'email-verification') {
       if (!body.userId) throw new BadRequestException('A userId is required.');
       const [row] = await this.dataSource.query(
-        `SELECT u.id AS user_id, u.email::text AS email, u.credential_version
+        `SELECT u.id AS user_id, u.email::text AS email, u.credential_version,
+                u.email_verified_at
          FROM identity.users u
          WHERE u.id = $1 AND u.application_id = $2 AND u.deleted_at IS NULL`,
         [body.userId, input.appId],
       );
       if (!row) throw new ForbiddenException('No active account was found for this app.');
+      if (row.email_verified_at)
+        throw new ConflictException('This email address is already verified.');
       userId = row.user_id;
       recipientEmail = String(row.email).toLowerCase();
       credentialVersion = String(row.credential_version);
