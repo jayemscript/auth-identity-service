@@ -27,17 +27,16 @@ export class ChallengeOtpRepository {
 
   async replace(input: SaveOtpChallenge): Promise<void> {
     const operation = input.operation;
-    if (!operation.userId || !operation.grantId || !operation.target)
-      throw new Error('OTP challenges require an account, grant, and operation target.');
+    if (!operation.userId || !operation.target)
+      throw new Error('OTP challenges require an account and operation target.');
     await this.dataSource.transaction((manager) => manager.query(
       `INSERT INTO challenges.otp_challenges
-         (challenge_id, application_id, purpose, user_id, grant_id, recipient_email,
+         (challenge_id, application_id, purpose, user_id, recipient_email,
           credential_version, session_id, target, operation_data, proof_digest,
           expires_at, max_attempts, attempt_count)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $12, $13, 0)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, $12, 0)
        ON CONFLICT (application_id, purpose, user_id) DO UPDATE SET
          challenge_id = EXCLUDED.challenge_id,
-         grant_id = EXCLUDED.grant_id,
          recipient_email = EXCLUDED.recipient_email,
          credential_version = EXCLUDED.credential_version,
          session_id = EXCLUDED.session_id,
@@ -51,8 +50,8 @@ export class ChallengeOtpRepository {
          created_at = now()`,
       [
         input.challengeId, operation.appId, operation.purpose, operation.userId,
-        operation.grantId, operation.recipientEmail, operation.credentialVersion,
-        operation.sessionId, operation.target, JSON.stringify(operation.data),
+        operation.recipientEmail, operation.credentialVersion, operation.sessionId,
+        operation.target, JSON.stringify(operation.data),
         input.proofDigest, input.expiresAt, input.maxAttempts,
       ],
     ));
@@ -63,11 +62,12 @@ export class ChallengeOtpRepository {
     appId: string;
     purpose: ChallengePurpose;
     proofDigest: string;
+    sessionId?: string;
     now: Date;
   }): Promise<VerifiedChallenge | undefined> {
     return this.dataSource.transaction(async (manager) => {
       const [row] = await manager.query(
-        `SELECT challenge_id, application_id, purpose, user_id, grant_id,
+        `SELECT challenge_id, application_id, purpose, user_id,
                 recipient_email, credential_version, session_id, target,
                 operation_data, proof_digest, expires_at, max_attempts,
                 attempt_count, consumed_at
@@ -77,7 +77,8 @@ export class ChallengeOtpRepository {
         [input.challengeId, input.appId, input.purpose],
       );
       if (!row || row.consumed_at || new Date(row.expires_at).getTime() <= input.now.getTime() ||
-        Number(row.attempt_count) >= Number(row.max_attempts)) return undefined;
+        Number(row.attempt_count) >= Number(row.max_attempts) ||
+        (row.session_id && row.session_id !== input.sessionId)) return undefined;
 
       if (!safeDigestEqual(String(row.proof_digest), input.proofDigest)) {
         await manager.query(
@@ -100,7 +101,6 @@ export class ChallengeOtpRepository {
         purpose: row.purpose as ChallengePurpose,
         appId: row.application_id,
         userId: row.user_id,
-        grantId: row.grant_id,
         recipientEmail: row.recipient_email,
         credentialVersion: row.credential_version === null ? null : String(row.credential_version),
         sessionId: row.session_id,

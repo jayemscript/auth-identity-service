@@ -1,7 +1,6 @@
 import {
   Body,
   Controller,
-  ForbiddenException,
   Param,
   Post,
   Put,
@@ -13,19 +12,13 @@ import { ApiKeyGuard } from '../../auth/guards/api-key.guard';
 import { RegisterUserService } from '../services/register-user.service';
 import { RegisterUserDto } from '../dtos';
 import { successResponse } from '../../../common';
-import {
-  RequireAnyAppScopes,
-  RequireAppCredentialOnly,
-  RequireAppScopes,
-} from '../../../common/security';
+import { RequireAppCredentialOnly } from '../../../common/security';
 import { ChallengeActionDto } from '../../challenges/dtos/challenge-action.dto';
 import { EmailVerificationApplyService } from '../../challenges/services/email-verification-apply.service';
 
 type RegistrationRequest = Request & {
   applicationCredential?: {
     appId: string;
-    scopes: string[];
-    serviceKey?: boolean;
   };
 };
 
@@ -38,12 +31,10 @@ export class RegistrationController {
   ) {}
 
   @Post()
-  @RequireAnyAppScopes('users:register', 'users:create')
   async register(
     @Body() body: RegisterUserDto,
     @Req() request: RegistrationRequest,
   ) {
-    this.assertEmailVerificationScope(request, body.verifiedEmail);
     const result = await this.registerUser.execute({
       ...body,
       source: 'registration',
@@ -54,7 +45,6 @@ export class RegistrationController {
   }
 
   @Put(':userId/email-verification')
-  @RequireAppScopes('users:verify-email')
   @RequireAppCredentialOnly()
   async verifyEmail(
     @Param('userId') userId: string,
@@ -70,17 +60,4 @@ export class RegistrationController {
     return successResponse('The email address was verified for this app.', result);
   }
 
-  private assertEmailVerificationScope(
-    request: RegistrationRequest,
-    verifiedEmail?: string,
-  ): void {
-    if (
-      verifiedEmail &&
-      !request.applicationCredential?.serviceKey &&
-      !request.applicationCredential?.scopes.includes('users:verify-email')
-    )
-      throw new ForbiddenException(
-        'This API credential cannot verify email addresses.',
-      );
-  }
 }

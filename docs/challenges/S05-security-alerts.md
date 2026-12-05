@@ -1,76 +1,87 @@
 # S05 · Security alerts
 
-**Status:** Proposed specification  
-**Purpose:** Publish authenticated alerts for new-device login and dormant-account reactivation. No user action or proof redemption is required.  
-**Dependencies:** S02 session finalizer and device recognition, per-grant login timestamps, event outbox, authenticated webhook delivery.
+**Status:** Proposed follow-on.
+**Dependencies:** S02 session finalizer, S01 app-local users, security device records, and the event outbox.
 
-## Current behavior and target
+## Scope
 
-Successful login records app-scoped device recognition and queues a session-created event. The event module stores domain events and pending webhook rows but has no HTTP delivery worker. The user has a global first-login timestamp, not per-app activity. New-device policy values exist without alert dispatch.
+Publish signed, app-scoped alerts after a successful new-device login or dormant-account reactivation. Alerts need no user action or challenge proof. The consuming backend decides how to notify its user or administrators. The identity service does not send email or SMS and does not add a messaging module.
 
-After a session finalizes, publish a security alert only when a device is first seen for that app/user or an app grant becomes active after the configured dormant interval. Lock and update per-grant activity in the session transaction to avoid duplicate reactivation alerts. The identity service authenticates the event. The consuming backend decides how to notify the user or administrators.
+Each app-local account has its own login history and recognized devices. Activity in Merchant cannot suppress an alert for a separate Customer account, even when both accounts represent the same person.
 
-## API and event contract
+## Current behavior and proposed behavior
 
-Insert event and delivery rows in the same transaction as session finalization. A worker sends the event with HMAC-SHA-256 over the exact serialized request body and app endpoint secret. Headers carry event ID, app ID, type, schema version, and timestamp. Receiver compares signatures in constant time, checks timestamp freshness, and deduplicates event ID. Retry transient failures with bounded timeout and backoff using the same event ID. Keep pending rows if the worker is down. Delivery is at least once. A 2xx response acknowledges delivery. Retry 429 and 5xx responses with bounded exponential backoff and the same event ID. Treat other 4xx responses as permanent endpoint errors and mark them dead for operator review. Enforce a request timeout and maximum attempt count. Signature or timestamp failure at the receiver returns 401 and does not trigger business processing.
-
-| Event | Trigger | Payload fields |
+| Area | Current behavior | S05 behavior |
 | --- | --- | --- |
-| security.alert.new_device | Successful session creates the first device record for app/user | alertId, appId, userId, sessionId, occurredAt |
-| security.alert.dormant_reactivation | Successful login after app-specific inactivity threshold | alertId, appId, userId, sessionId, occurredAt, dormantSince, inactivityDays |
+| Device recognition | Login records a device under application ID and local user ID. First recognition writes a security event. | A first-seen device also produces one signed security alert event after successful login. |
+| Dormancy | The account has a first-login timestamp, but no last-successful-login alert rule. | Compare the app-local account's last successful login under lock. A successful login after 90 days of inactivity produces one alert and advances the timestamp. |
+| Delivery | Events and webhook delivery rows can be written, but a delivery worker is not part of the current flow. | A worker delivers signed app-scoped events with retries and stable event IDs. |
+| Notification | The identity service has no notification sender. | The consuming backend resolves the app-local user and routes alerts to the user or its administrators. |
 
-Do not include email, phone, IP, device hash, OTP, proof, or raw user agent. The consumer resolves its own contacts from app-scoped user ID and routes new-device alerts to the user and dormant reactivation to configured user/admin recipients. Do not send email or SMS from the identity service.
+A missing previous successful login does not count as dormant. Failed or rejected sign-in must not produce an alert.
+
+## Event contract
+
+| Event | Trigger | Payload |
+| --- | --- | --- |
+| security.alert.new_device | A successful login first registers a device for that app-local user. | alertId, appId, userId, sessionId, occurredAt |
+| security.alert.dormant_reactivation | A successful login follows at least 90 days without a successful login for that app-local user. | alertId, appId, userId, sessionId, occurredAt, dormantSince, inactivityDays |
+
+Do not include email, phone, IP address, device hash, raw user agent, OTP, proof, or tokens. The receiving app looks up the user by its app-local user ID.
+
+The sender signs the exact serialized body with HMAC-SHA-256 using the configured endpoint secret. Include event ID, app ID, event type, schema version, and timestamp headers. Receivers compare signatures in constant time, enforce timestamp freshness, and deduplicate by event ID. Delivery is at least once. Retry transient failures with bounded backoff and the same event ID; mark permanent failures for operator review. Never send unsigned events.
 
 ## Business rules
 
-Only a committed successful session can produce an alert. Failed login, pending device verification, pending MFA, denied grant, approval failure, IP denial, or session-cap rejection produces none. Device ID is a recognition key, not an authenticator.
-
-During finalization, lock the app grant and read last_successful_login_at. A positive configured threshold produces one reactivation event if the previous value is older than the threshold. A missing prior successful login does not count as dormant. Update the timestamp in the same transaction. App A activity cannot suppress App B's alert. A unique device digest prevents duplicate first-seen events during concurrent login.
-
-Add a default-off app threshold. A value of zero disables dormant alerts. Persist outbox state for retries and terminal failure. If no endpoint subscribes, retain event by existing retention policy. Never send unsigned events.
+- Write the alert event and delivery rows in the same transaction as successful session finalization.
+- Only a committed, successful session can produce an alert. Failed credentials, unverified email, account restrictions, blocked IP, and rejected sign-in produce none.
+- Lock the app-local user row while comparing and updating last-successful-login time. Concurrent returning logins then publish only one dormant alert.
+- Use the app-local unique device digest so concurrent first logins publish only one new-device alert.
+- Apply the same 90-day dormancy period to every app. Do not add app policy entries or credential scopes.
+- Alert delivery failure does not roll back sign-in. Retry the outbox record; let the consumer deduplicate the stable event ID.
+- The app owns delivery to the user and any administrator routing. No SMTP, SMS, or message delivery is added to this service.
 
 ## ERD
 
-Existing grant, device, event, endpoint, and delivery records remain normalized.
-
 ~~~mermaid
 erDiagram
-  USERS ||--o{ USER_APPLICATION_ACCESS : has
-  USERS ||--o{ USER_DEVICES : recognized_as
-  APPLICATIONS ||--o{ USER_APPLICATION_ACCESS : grants
-  APPLICATIONS ||--o{ USER_DEVICES : scopes
-  APPLICATIONS ||--o{ WEBHOOK_ENDPOINTS : owns
-  WEBHOOK_ENDPOINTS ||--o{ WEBHOOK_DELIVERIES : receives
-  DOMAIN_EVENTS ||--o{ WEBHOOK_DELIVERIES : queues
-  USER_APPLICATION_ACCESS {
-    uuid id PK
-    text user_id FK
+  APPLICATION ||--o{ USER : owns
+  USER ||--o{ USER_DEVICE : recognizes
+  APPLICATION ||--o{ USER_DEVICE : scopes
+  APPLICATION ||--o{ DOMAIN_EVENT : records
+  APPLICATION ||--o{ WEBHOOK_ENDPOINT : configures
+  WEBHOOK_ENDPOINT ||--o{ WEBHOOK_DELIVERY : receives
+  DOMAIN_EVENT ||--o{ WEBHOOK_DELIVERY : queues
+
+  USER {
+    text id PK
     uuid application_id FK
+    citext email
     timestamptz last_successful_login_at
   }
-  USER_DEVICES {
+  USER_DEVICE {
     uuid id PK
-    text user_id FK
     uuid application_id FK
+    text user_id FK
     bytea device_hash
     timestamptz first_seen_at
     timestamptz last_seen_at
   }
-  DOMAIN_EVENTS {
+  DOMAIN_EVENT {
     uuid id PK
     uuid application_id FK
-    text event_type
+    text event_type FK
     text aggregate_id
     jsonb payload
   }
-  WEBHOOK_ENDPOINTS {
+  WEBHOOK_ENDPOINT {
     uuid id PK
     uuid application_id FK
     text endpoint_key
     text secret_reference
     boolean is_active
   }
-  WEBHOOK_DELIVERIES {
+  WEBHOOK_DELIVERY {
     uuid id PK
     uuid application_id FK
     uuid endpoint_id FK
@@ -81,27 +92,22 @@ erDiagram
   }
 ~~~
 
-## Constraints and migration
+## Migration and constraints
 
-Add last_successful_login_at to the user/app grant. Use the existing unique app/user/device digest and unique endpoint/event delivery constraint. Add both alert event types to TypeScript catalog and **events.event_catalog** in a forward migration before endpoint subscription. Store the default-off dormancy threshold in an app-scoped policy. Use the existing event outbox and webhook delivery worker for signed event delivery, retries, and terminal status. No challenge proof table or S01 callback configuration is needed.
+Add last_successful_login_at to identity.users and add both event types to the TypeScript catalog and events.event_catalog. Keep the existing composite app/user device reference and unique app/user/device digest. Keep one delivery per endpoint/event pair. Add a worker that claims pending outbox rows safely and records retry or terminal state. Do not add a policy table, grant table, scope table, or challenge proof storage for alerts.
 
 ## Postman walkthrough
 
-Use a disposable app/user, app credential, subscribed endpoint, and test receiver with secret in a protected Postman variable.
+Use one app credential and two app-local accounts representing the same test person.
 
-1. Sign in from a new device. Verify one session and one signed event.
-2. Replay captured event and confirm consumer deduplication. Alter body or timestamp and verify rejection.
-3. Sign in again from same device and confirm no duplicate new-device event. Race first sign-in and check one event.
-4. Backdate one app grant, set a test threshold, and sign in. Confirm one dormant event. Repeat login and verify it is not emitted again. Verify a second app has an independent timestamp.
-5. Stop receiver and verify pending retry reuses event ID. Restore receiver and verify delivery. Confirm denied and pending auth flows emit no success alert.
+1. Sign in with a new device and confirm one new-device event is queued for that app-local user.
+2. Repeat from the same device and confirm no duplicate first-seen alert.
+3. Backdate one local account's last successful login by 91 days. Sign in and confirm one dormant-reactivation alert.
+4. Sign in again and confirm the timestamp prevents a duplicate dormant alert.
+5. Sign in to the other app-local account and confirm its history and alerts are independent.
+6. Simulate receiver outage, then restore it. Confirm delivery retries reuse the original event ID and duplicate delivery is safely ignored.
 
 ## References
 
-[Events and webhook subscriptions](../api/07-events-and-webhooks.md) · [Rate-limiting implementation](../../src/modules/rate-limiter/rate-limit.service.ts) · [OWASP logging guidance](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html)
-
-
-
-
-
-
+[S02 authentication challenges](./S02-authentication-challenges.md) · [Events and webhook subscriptions](../api/07-events-and-webhooks.md) · [OWASP logging guidance](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html)
 

@@ -30,9 +30,8 @@ export class PasswordResetApplyService {
       sessionId: input.sessionId,
     });
     const userId = claim.userId;
-    const grantId = claim.grantId;
     const target = claim.target;
-    if (!userId || !grantId || !target)
+    if (!userId || !target)
       throw new BadRequestException('The challenge action token is invalid for this operation.');
     let passwordHash: string;
     try { passwordHash = await hashPassword(input.newPassword); }
@@ -45,9 +44,10 @@ export class PasswordResetApplyService {
          JOIN identity.user_configs config ON config.user_id = users.id
            AND config.status = 'active'
            AND (NOT config.is_banned OR config.ban_expires_at <= now())
-         WHERE users.id = $1 AND users.deleted_at IS NULL
+         WHERE users.id = $1 AND users.application_id = $2
+           AND users.deleted_at IS NULL AND users.email_verified_at IS NOT NULL
          FOR UPDATE OF users, config`,
-        [userId],
+        [userId, input.appId],
       );
       if (!user || String(user.email).toLowerCase() !== target)
         throw new ConflictException('The account state changed. Request a fresh challenge.');
@@ -62,13 +62,6 @@ export class PasswordResetApplyService {
         if (!session)
           throw new ConflictException('The session used to request this reset is no longer active.');
       }
-      const [grant] = await tx.query(
-        `SELECT id FROM identity.user_application_access
-         WHERE id = $1 AND user_id = $2 AND application_id = $3
-           AND status = 'active' AND email_verified_at IS NOT NULL FOR UPDATE`,
-        [grantId, userId, input.appId],
-      );
-      if (!grant) throw new ConflictException('The verified app grant is no longer active.');
       const [account] = await tx.query(
         `UPDATE identity.accounts SET password_hash = $1, updated_at = now()
          WHERE user_id = $2 AND provider_id = 'credential' RETURNING user_id`,

@@ -32,11 +32,13 @@ export class ChallengeStoreService {
     appId: string;
     purpose: string;
     digest: string;
+    sessionId?: string;
     now: number;
   }): VerifiedChallenge | undefined {
     const entry = this.proofs.get(input.id);
     if (!entry || entry.expiresAt <= input.now || entry.appId !== input.appId ||
-      entry.purpose !== input.purpose || entry.decoy) return undefined;
+      entry.purpose !== input.purpose || entry.decoy ||
+      (entry.sessionId && entry.sessionId !== input.sessionId)) return undefined;
     if (!safeDigestEqual(entry.proofDigest, input.digest)) {
       entry.attempts += 1;
       if (entry.attempts >= entry.maxAttempts) this.removeProof(entry.id, entry);
@@ -129,7 +131,6 @@ function operationFrom(entry: TokenChallenge): ChallengeOperation {
     purpose: entry.purpose,
     appId: entry.appId,
     userId: entry.userId,
-    grantId: entry.grantId,
     recipientEmail: entry.recipientEmail,
     credentialVersion: entry.credentialVersion,
     sessionId: entry.sessionId,

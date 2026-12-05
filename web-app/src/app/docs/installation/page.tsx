@@ -42,7 +42,6 @@ export default function InstallationPage() {
 PORT=7000
 NODE_ENV=development
 BETTER_AUTH_URL=http://localhost:7000
-RATE_LIMITER=false
 SCHEDULER_ENABLED=true
 
 # PostgreSQL
@@ -69,21 +68,21 @@ REDIS_PASSWORD=
         </DocSection>
 
         <DocSection title="4. Run database migrations">
-          <p>With PostgreSQL running and `.env` configured, create the service tables from the migration chain.</p>
+          <p>With PostgreSQL running and `.env` configured, create the service tables using the two ordered baseline migrations. They replace the old migration history and require a fresh database; do not run them against a database that already applied the previous migrations.</p>
           <CodeBlock label="With GNU Make">{"make run_migration"}</CodeBlock>
           <CodeBlock label="With Node.js">{"node -r ts-node/register -r tsconfig-paths/register ./node_modules/typeorm/cli.js migration:run -d src/database/data-source.ts"}</CodeBlock>
         </DocSection>
 
         <DocSection title="5. Bootstrap apps and users">
-          <p>Review the JSON examples under `docs/examples`, then run the commands from the repository root in this order. Choose the GNU Make or Node.js commands.</p>
-          <CodeBlock label="With GNU Make">{"make bootstrap_apps SEED_FILE=docs/examples/bootstrap.apps.example.json\nmake bootstrap_apps_policies SEED_FILE=docs/examples/bootstrap.apps-policies.example.json\nmake bootstrap_users SEED_FILE=docs/examples/bootstrap.users.example.json"}</CodeBlock>
-          <CodeBlock label="With Node.js">{"node -r ts-node/register -r tsconfig-paths/register src/modules/system/commands/bootstrap.ts apps docs/examples/bootstrap.apps.example.json\nnode -r ts-node/register -r tsconfig-paths/register src/modules/system/commands/bootstrap.ts policies docs/examples/bootstrap.apps-policies.example.json\nnode -r ts-node/register -r tsconfig-paths/register src/modules/system/commands/bootstrap.ts users docs/examples/bootstrap.users.example.json"}</CodeBlock>
-          <p>App registration must happen before its policies and user grants. The user seed is optional for starting the service. Put each user’s password in the `password` field of a private local seed file. Keep real passwords out of committed examples.</p>
+          <p>Prepare app and user seed files under `docs/examples`, then run the two commands from the repository root. Choose the GNU Make or Node.js commands.</p>
+          <CodeBlock label="With GNU Make">{"make bootstrap_apps SEED_FILE=docs/examples/bootstrap.apps.example.json\nmake bootstrap_users SEED_FILE=docs/examples/bootstrap.users.example.json"}</CodeBlock>
+          <CodeBlock label="With Node.js">{"node -r ts-node/register -r tsconfig-paths/register src/modules/system/commands/bootstrap.ts apps docs/examples/bootstrap.apps.example.json\nnode -r ts-node/register -r tsconfig-paths/register src/modules/system/commands/bootstrap.ts users docs/examples/bootstrap.users.example.json"}</CodeBlock>
+          <p>Each account belongs to one app. Add multiple slugs to a user's `appsSlugs` to create an independent local account in each app. Use separate seed entries when accounts need different passwords. Put each password in a private local seed file and keep it out of committed examples.</p>
           <p>The service reports ready only after the database contains at least one active registered app. Seed users when you need accounts for sign-in.</p>
         </DocSection>
 
         <Callout title="Next, connect a trusted backend">
-          <p>See <Link className="font-medium text-foreground underline decoration-primary/60 underline-offset-4" href="/docs/authentication">Authentication and Guards</Link> for app headers, credential scopes, and a BFF request example.</p>
+          <p>See <Link className="font-medium text-foreground underline decoration-primary/60 underline-offset-4" href="/docs/authentication">Authentication and Guards</Link> for app headers, local account sessions, and a BFF request example.</p>
         </Callout>
       </div>
     </DocsPage>

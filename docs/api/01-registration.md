@@ -1,16 +1,16 @@
 # Registration
 
-`POST {{baseUrl}}/v1/registration` creates an identity and an active grant for the app identified by `X-App-Id`. The app credential must include either `users:register` or `users:create`. The shared `API_KEY` fallback is also accepted.
+Registration creates a new account owned by the app selected by X-App-Id. The same email and username may be used in other apps; those registrations create separate user IDs, password credentials, verification state, and sessions.
 
-`account.approval` is app-scoped and controls sign-in after registration. `auto_approve` permits login without email proof. `email_verification` allows account creation but blocks login in that app until its grant is verified. Set `email_verification.mode` to `managed` to use the S01 issue → verify → apply flow. The default `external` mode supports an authenticated `verifiedEmail` attestation during registration; the email verification PUT itself always requires a challenge action token. [S01 challenge specification](../challenges/S01-identity-challenges.md)
+Every registration uses the app's active credential. Credentials have no operation scopes. The shared API_KEY is reserved for health checks and is rejected on /v1.
 
 ## Create an account
 
-`POST {{baseUrl}}/v1/registration`
+POST {{baseUrl}}/v1/registration
 
-Headers: `X-API-Key: {{apiKey}}`, `X-App-Id: {{appSlug}}`, `Content-Type: application/json`.
+Headers: X-API-Key: {{apiKey}}, X-App-Id: {{appSlug}}, Content-Type: application/json.
 
-```json
+~~~json
 {
   "name": "Alex Rivera",
   "email": "alex@example.com",
@@ -18,34 +18,35 @@ Headers: `X-API-Key: {{apiKey}}`, `X-App-Id: {{appSlug}}`, `Content-Type: applic
   "password": "ChangeMe123!",
   "phone": "+15551234567"
 }
-```
+~~~
 
-`username` and `phone` are optional. Password length is 8–128 characters. Registration can succeed with an unverified grant. In external verification mode, a backend that has verified the mailbox can also send `verifiedEmail` with the `users:verify-email` scope. The normalized address must match the submitted email. With managed verification, omit `verifiedEmail`, issue and verify an email challenge, then apply the action token to the grant after registration. The app's `account.approval` policy continues to determine whether an unverified grant may sign in.
+username and phone are optional. Password length is 8–128 characters. A successful response returns the new app-local userId. The new account starts with an unverified email and cannot create a session until the email-verification challenge is applied.
 
-App-scoped registration IP and email-domain rules are checked before an account is created. A denied network returns `403 Forbidden` with code `IP_RULE_DENIED`. A denied email domain returns `403 Forbidden` with code `EMAIL_DOMAIN_RULE_DENIED`.
+Each app's IP and email-domain security rules are checked before account creation. A denied network returns 403 with code IP_RULE_DENIED. A denied email domain returns 403 with code EMAIL_DOMAIN_RULE_DENIED.
 
-Example response:
-
-```json
+~~~json
 {
   "message": "Your account was created.",
-  "data": { "userId": "f3e9c2f0-7f6d-4db5-ae3d-31ce9bd83b5a" }
+  "data": { "userId": "<app-local-user-id>" }
 }
-```
+~~~
 
-## Confirm email ownership
+## Verify the account email
 
-`PUT {{baseUrl}}/v1/registration/{{userId}}/email-verification`
+Use the app-local user ID returned by registration:
 
-Headers: `X-API-Key: {{apiKey}}`, `X-App-Id: {{appSlug}}`, `Content-Type: application/json`.
+1. POST /v1/challenges/email-verification with { "userId": "<app-local-user-id>", "method": "otp" }.
+2. Copy the proof from the 202 issue response. No email sender or callback is part of this API.
+3. POST /v1/challenges/email-verification/{challengeId}/verify with { "proof": "<proof>" }.
+4. PUT {{baseUrl}}/v1/registration/{{userId}}/email-verification with the returned challengeId and actionToken.
 
-Use a purpose-scoped credential with `users:verify-email` for the app in `X-App-Id`. Every PUT requires a single-use action token. First configure `email_verification.mode=managed`, issue and verify an `email-verification` challenge, then send its challenge ID and action token to this route. External attestation is supplied during registration; it does not authorize this PUT.
-
-```json
+~~~json
 {
-  "challengeId": "{{challengeId}}",
-  "actionToken": "{{actionToken}}"
+  "challengeId": "<challenge-id>",
+  "actionToken": "<action-token>"
 }
-```
+~~~
 
-The shared `API_KEY` is not accepted on challenge operations. The response `403 This API credential does not have permission to use this operation.` means the credential lacks the required scope. Bootstrap credentials created or reconciled by S01 include `users:verify-email`; separately issued credentials retain their assigned scopes. An invalid, expired, wrong-app, wrong-user, or replayed action token returns a generic `400` response.
+The issue call returns the proof to the authenticated caller. The verify call returns an action token but does not change the account. The PUT marks only this app-owned user's email as verified. A valid app credential must be used for all calls; there is no external verifiedEmail attestation path.
+
+An invalid, expired, wrong-app, wrong-user, or replayed action token returns a generic 400 response. The user must request a new challenge if verification was uncertain or the action token expired.

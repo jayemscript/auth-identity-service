@@ -9,7 +9,6 @@ import {
   User,
   UserConfig,
   Application,
-  UserApplicationAccess,
 } from './modules/identity/entities';
 import { AuthSession, Verification } from './modules/auth/entities';
 import { Accounts } from './modules/identity/entities';
@@ -44,7 +43,6 @@ import { RateLimiterModule } from './modules/rate-limiter/rate-limiter.module';
           Accounts,
           UserConfig,
           Application,
-          UserApplicationAccess,
           AuthSession,
           Verification,
         ],

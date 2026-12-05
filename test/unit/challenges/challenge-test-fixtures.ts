@@ -7,7 +7,6 @@ export function challengeOperation(
     purpose: 'email-verification',
     appId: 'app-id',
     userId: 'user-1',
-    grantId: 'grant-1',
     recipientEmail: 'user@example.test',
     credentialVersion: '0',
     sessionId: null,

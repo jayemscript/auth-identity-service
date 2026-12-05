@@ -1,12 +1,11 @@
 import { Body, Controller, HttpCode, Patch, Req, UseGuards } from '@nestjs/common';
 import type { Request } from 'express';
-import { RequireAppCredentialOnly, RequireAppScopes } from '../../../common/security/app-scopes';
+import { RequireAppCredentialOnly } from '../../../common/security/app-credential-only.decorator';
 import { successResponse } from '../../../common';
 import { ApiKeyGuard } from '../../auth/guards/api-key.guard';
 import { UserSessionGuard } from '../../auth/guards/user-session.guard';
 import { EmailChangeActionDto } from '../dtos/challenge-action.dto';
 import { EmailChangeApplyService } from '../services/email-change-apply.service';
-import { IdentityAppGuard } from '../guards/identity-app.guard';
 
 type RequestWithIdentity = Request & {
   applicationCredential?: { appId: string };
@@ -14,14 +13,13 @@ type RequestWithIdentity = Request & {
 };
 
 @Controller('v1/identity/email')
-@UseGuards(ApiKeyGuard, IdentityAppGuard, UserSessionGuard)
+@UseGuards(ApiKeyGuard, UserSessionGuard)
 export class EmailChangeController {
   constructor(private readonly changeEmail: EmailChangeApplyService) {}
 
   @Patch()
   @HttpCode(200)
   @RequireAppCredentialOnly()
-  @RequireAppScopes('users:change-email')
   async apply(@Body() body: EmailChangeActionDto, @Req() request: RequestWithIdentity) {
     const result = await this.changeEmail.execute({
       appId: request.applicationCredential?.appId ?? '',

@@ -14,7 +14,6 @@ export interface ChallengeOperation {
   purpose: ChallengePurpose;
   appId: string;
   userId: string | null;
-  grantId: string | null;
   recipientEmail: string;
   credentialVersion: string | null;
   sessionId: string | null;

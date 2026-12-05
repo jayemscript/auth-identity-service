@@ -1,17 +1,8 @@
-export type RecoveryMode = 'identity' | 'app-grant';
-
-export function resolveRecoveryMode(input: {
+export function isSelfDeletedAccountRecoverable(input: {
   deletedAt: Date | string | null;
   deletionReason: string | null;
-  grantStatus: string;
-  revocationReason: string | null;
-}): RecoveryMode | undefined {
-  if (input.grantStatus !== 'revoked' || input.revocationReason !== 'account_deleted')
-    return undefined;
-  if (input.deletedAt)
-    return input.deletionReason === 'user_requested' ? 'identity' : undefined;
-  if (input.deletionReason === null) return 'app-grant';
-  return undefined;
+}): boolean {
+  return Boolean(input.deletedAt) && input.deletionReason === 'user_requested';
 }
 
 export function actionTokenExpiresAt(

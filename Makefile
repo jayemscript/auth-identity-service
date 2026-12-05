@@ -24,10 +24,6 @@ bootstrap_apps:
 	pnpm exec ts-node -r tsconfig-paths/register src/modules/system/commands/bootstrap.ts apps $(SEED_FILE)
 # Example: make bootstrap_apps SEED_FILE=docs/examples/bootstrap.apps.example.json
 
-bootstrap_apps_policies:
-	pnpm exec ts-node -r tsconfig-paths/register src/modules/system/commands/bootstrap.ts policies $(SEED_FILE)
-# Example: make bootstrap_apps_policies SEED_FILE=docs/examples/bootstrap.apps-policies.example.json
-
 bootstrap_users:
 	pnpm exec ts-node -r tsconfig-paths/register src/modules/system/commands/bootstrap.ts users $(SEED_FILE)
 # Example: make bootstrap_users SEED_FILE=docs/examples/bootstrap.users.example.json
@@ -44,10 +40,8 @@ security-rules:
 webhook-endpoints:
 	pnpm exec ts-node -r tsconfig-paths/register src/modules/events/commands/webhook-endpoints.ts $(ENDPOINTS_FILE)
 issue-app-credential:
-	pnpm exec ts-node -r tsconfig-paths/register src/modules/system/commands/app-credentials.ts issue $(APP_SLUG) $(CREDENTIAL_NAME) $(SCOPES) $(EXPIRES_AT)
-# make issue-app-credential APP_SLUG=public-ecommerce-web CREDENTIAL_NAME=public-ecommerce-web SCOPES=auth:login,tokens:verify,tokens:refresh,users:register
-revoke-app-credential:
-	pnpm exec ts-node -r tsconfig-paths/register src/modules/system/commands/app-credentials.ts revoke $(APP_SLUG) $(CREDENTIAL_ID)
+	pnpm exec ts-node -r tsconfig-paths/register src/modules/system/commands/app-credentials.ts issue $(APP_SLUG)
+# Replaces the app's active key and prints the new secret once.
 
 test-e2e:
 	pnpm test:e2e

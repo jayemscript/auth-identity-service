@@ -2,7 +2,6 @@ import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module';
 import { SecurityModule } from '../security';
 import { EventsModule } from '../events/events.module';
-import { PolicyModule } from '../policies';
 import { RateLimiterModule } from '../rate-limiter';
 import { ApiKeyGuard } from '../auth/guards/api-key.guard';
 import { UserSessionGuard } from '../auth/guards/user-session.guard';
@@ -13,7 +12,6 @@ import { EmailChangeController } from './controllers/email-change.controller';
 import { PasswordResetController } from './controllers/password-reset.controller';
 import { UsernameChangeController } from './controllers/username-change.controller';
 import { OptionalUserSessionGuard } from './guards/optional-user-session.guard';
-import { IdentityAppGuard } from './guards/identity-app.guard';
 import { ActionTokenClaimService } from './services/action-token-claim.service';
 import { AccountDeletionApplyService } from './services/account-deletion-apply.service';
 import { AccountRecoveryApplyService } from './services/account-recovery-apply.service';
@@ -28,7 +26,7 @@ import { UsernameChangeApplyService } from './services/username-change-apply.ser
 import { ChallengeOtpRepository } from './repositories/challenge-otp.repository';
 
 @Module({
-  imports: [AuthModule, SecurityModule, EventsModule, PolicyModule, RateLimiterModule],
+  imports: [AuthModule, SecurityModule, EventsModule, RateLimiterModule],
   controllers: [
     ChallengeController,
     PasswordResetController,
@@ -41,7 +39,6 @@ import { ChallengeOtpRepository } from './repositories/challenge-otp.repository'
     ApiKeyGuard,
     UserSessionGuard,
     OptionalUserSessionGuard,
-    IdentityAppGuard,
     ChallengeCryptographyService,
     ChallengeStoreService,
     ChallengeOtpRepository,

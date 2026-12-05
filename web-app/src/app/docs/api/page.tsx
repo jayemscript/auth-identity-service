@@ -34,10 +34,10 @@ export default function ApiReferencePage() {
         </DocSection>
 
         <DocSection title="Send requests directly">
-          <p>Use your service URL, a registered app slug, and an active app credential. Replace the sample values in each command with your own. Keep the credential private. Every request except the public signing-key request uses the app headers shown here.</p>
+          <p>Use your service URL, a registered app slug, and an active app credential. Replace the sample values in each command with your own. Keep the credential private. App API requests use the headers shown here; the health check uses the deployment key and the signing-key route is public.</p>
           <CodeBlock label="App request headers">{"X-App-Id: your-app-slug\nX-API-Key: your-credential-id.your-secret\nContent-Type: application/json"}</CodeBlock>
-          <p><code>X-App-Id</code> selects the app by slug. <code>X-API-Key</code> authenticates the backend and must be the app’s one-time-issued <code>credential-id.secret</code> value. An app credential also needs the scope listed for an endpoint.</p>
-          <p>For a local service, the base URL is <code>http://localhost:7000</code>. Legacy endpoints that list the shared <code>API_KEY</code> accept it with an active app slug. The Challenges API and action-token operations require a scoped app credential.</p>
+          <p><code>X-App-Id</code> selects the app by slug. <code>X-API-Key</code> authenticates the backend and must be the active app key issued for that app. There are no per-endpoint credential scopes.</p>
+          <p>For a local service, the base URL is <code>http://localhost:7000</code>. Use the app key on <code>/v1</code> routes. The deployment <code>API_KEY</code> is only for the health check; it does not authenticate app API requests.</p>
           <Callout title="Protected session requests">
             <p>Session self-service and logout also require <code>Authorization: Bearer your-access-token</code>. The token must be active and issued for the same app slug in <code>X-App-Id</code>.</p>
           </Callout>
@@ -46,13 +46,13 @@ export default function ApiReferencePage() {
         <DocSection title="Response format">
           <p>Successful Auth and Identity responses use a message and a data value. The public JWKS route returns a plain JSON Web Key Set.</p>
           <CodeBlock label="Successful response">{"{\n  \"message\": \"Request completed.\",\n  \"data\": {}\n}"}</CodeBlock>
-          <p>Errors use the HTTP error status with a readable message. Some errors include a stable machine-readable code. Validation failures commonly return <code>400</code>, missing or invalid credentials return <code>401</code>, scope or app access failures return <code>403</code>, and identity conflicts return <code>409</code>.</p>
+          <p>Errors use the HTTP error status with a readable message. Some errors include a stable machine-readable code. Validation failures commonly return <code>400</code>, missing or invalid credentials return <code>401</code>, app or account access failures return <code>403</code>, and identity conflicts return <code>409</code>.</p>
           <CodeBlock label="Error response">{"{\n  \"statusCode\": 401,\n  \"message\": \"The API credential is invalid.\",\n  \"error\": \"Unauthorized\",\n  \"timestamp\": \"2026-12-04T08:00:00.000Z\",\n  \"path\": \"/v1/auth/login\"\n}"}</CodeBlock>
         </DocSection>
 
         <DocSection title="Shared rate limits">
           <p>The default is 100 requests for each route and client IP in a 60-second window. App-authenticated routes keep a separate bucket for each app. A service ceiling of 600 requests per client IP across routes also applies. A limited request returns <code>429 Too Many Requests</code> and a <code>Retry-After</code> header.</p>
-          <p>See <Link className="underline decoration-primary/50 underline-offset-4 hover:text-foreground" href="/docs/rate-limiting">Rate Limiting</Link> for optional route limit overrides and Redis counter storage.</p>
+          <p>See <Link className="underline decoration-primary/50 underline-offset-4 hover:text-foreground" href="/docs/rate-limiting">Rate Limiting</Link> for fixed route limits and Redis counter storage.</p>
         </DocSection>
 
         <DocSection title="Test with cURL or Postman">

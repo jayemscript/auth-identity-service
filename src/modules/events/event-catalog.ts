@@ -1,47 +1,37 @@
 export const EVENT_CATALOG = [
   {
     name: 'user.created',
-    description: 'A user account and its initial app access grant were created.',
+    description: 'An app-local user account was created.',
     payloadFields: ['userId', 'source'],
-  },
-  {
-    name: 'user.app_access.granted',
-    description: 'App access was granted or restored for a user.',
-    payloadFields: ['userId', 'source'],
-  },
-  {
-    name: 'user.app_access.revoked',
-    description: 'A user’s app access was revoked.',
-    payloadFields: ['userId'],
   },
   {
     name: 'user.email.verified',
-    description: 'A user verified an email address for an app grant.',
+    description: 'An app-local account verified its email address.',
     payloadFields: ['userId', 'source'],
   },
   {
     name: 'user.email.changed',
-    description: 'A user changed their verified email address.',
+    description: 'An app-local account changed its verified email address.',
     payloadFields: ['userId', 'source'],
   },
   {
     name: 'user.username.changed',
-    description: 'A user changed their username.',
+    description: 'An app-local account changed its username.',
     payloadFields: ['userId', 'source'],
   },
   {
     name: 'user.password.changed',
-    description: 'A user changed their password.',
+    description: 'An app-local account changed its password.',
     payloadFields: ['userId', 'source'],
   },
   {
     name: 'user.deleted',
-    description: 'A user self-deleted their identity.',
+    description: 'An app-local account was self-deleted.',
     payloadFields: ['userId', 'source'],
   },
   {
     name: 'user.restored',
-    description: 'A user restored an eligible identity or app grant.',
+    description: 'An eligible app-local account was restored.',
     payloadFields: ['userId', 'source'],
   },
   {
@@ -51,7 +41,7 @@ export const EVENT_CATALOG = [
   },
   {
     name: 'session.revoked',
-    description: 'A session was revoked by logout, an administrator, or app access revocation.',
+    description: 'A session for an app-local account was revoked.',
     payloadFields: ['sessionId', 'userId', 'reason'],
   },
 ] as const;

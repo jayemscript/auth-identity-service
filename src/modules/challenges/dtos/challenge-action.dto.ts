@@ -1,5 +1,5 @@
 import { Transform } from 'class-transformer';
-import { IsEmail, IsOptional, IsString, Length, Matches, MaxLength, MinLength } from 'class-validator';
+import { IsEmail, IsString, Length, Matches, MaxLength, MinLength } from 'class-validator';
 
 export class ChallengeActionDto {
   @IsString() @Length(3, 128)
@@ -27,13 +27,6 @@ export class UsernameChangeActionDto extends ChallengeActionDto {
 }
 
 export class AccountRecoveryActionDto extends ChallengeActionDto {
-  @Transform(({ value }) => typeof value === 'string' ? value.trim().toLowerCase() : value)
-  @IsEmail() @MaxLength(320)
-  email!: string;
-
-  @IsOptional() @IsString() @MinLength(8) @MaxLength(128)
-  newPassword?: string;
-
-  @IsOptional() @IsString() @MinLength(8) @MaxLength(128)
-  currentPassword?: string;
+  @IsString() @MinLength(8) @MaxLength(128)
+  newPassword!: string;
 }

@@ -4,25 +4,27 @@ import { Callout, DocSection, DocsPage } from "@/components/site/docs-layout";
 
 export const metadata: Metadata = {
   title: "Database and ERD Design",
-  description: "See how the PostgreSQL schemas connect users, apps, grants, sessions, credentials, and policies.",
+  description: "See how PostgreSQL keeps each app's accounts, credentials, and sessions independent.",
 };
 
 const relationships = [
-  ["identity.users", "identity.user_application_access", "apps.applications"],
-  ["identity.users", "auth.sessions", "apps.applications"],
-  ["apps.applications", "apps.application_credentials", "apps.application_credential_scopes"],
-  ["apps.applications", "apps.application_policy_entries", "system.policy_definitions"],
+  ["apps.applications", "identity.users", "application_id"],
+  ["identity.users", "identity.accounts", "user_id"],
+  ["identity.users", "identity.user_configs", "user_id"],
+  ["identity.users", "auth.sessions", "user_id + application_id"],
+  ["identity.users", "challenges.otp_challenges", "user_id + application_id"],
+  ["apps.applications", "apps.application_credentials", "application_id"],
 ];
 
 export default function DatabasePage() {
   return (
     <DocsPage
-      description="PostgreSQL stores identities and the app-scoped records that decide where a user can sign in. TypeORM runs explicit migrations to evolve that schema."
+      description="PostgreSQL stores independent local accounts for each application. TypeORM applies the migration baselines to a fresh database."
       title="Database and ERD Design"
     >
       <div className="space-y-10">
         <DocSection title="How the main records connect">
-          <p>The diagram shows the service’s core relationships. The names are PostgreSQL schema and table names from the current migration chain.</p>
+          <p>Each local user belongs to exactly one application. The application ID is carried through credentials, accounts, sessions, and challenges.</p>
           <figure aria-labelledby="database-diagram-caption" className="my-6 rounded-2xl border border-border bg-card p-4 sm:p-6">
             <div className="space-y-3">
               {relationships.map(([left, join, right]) => (
@@ -36,31 +38,32 @@ export default function DatabasePage() {
               ))}
             </div>
             <figcaption className="mt-5 border-t border-border pt-4 text-xs leading-6 text-muted-foreground sm:text-sm" id="database-diagram-caption">
-              Text equivalent: users receive app access through grants and may have app-bound sessions. Each registered app owns credentials with scopes and policy entries that reference the shared policy catalog.
+              Text equivalent: an application owns local users and its one current API credential. A local user owns a password credential, settings, sessions, and challenge state.
             </figcaption>
           </figure>
         </DocSection>
 
-        <DocSection title="Identity and app access">
-          <p>`identity.users` stores the person’s shared account. Better Auth account records in `identity.accounts` hold the login provider and password credential. `identity.user_configs` tracks account status and restrictions.</p>
-          <p>`identity.user_application_access` grants one user access to one app. It stores the grant’s status and that app’s email-verification timestamp, so proof recorded by one app does not automatically verify another.</p>
+        <DocSection title="One identity per app">
+          <p>`identity.users` stores a local account with its required `application_id`, email, username, verification status, and deletion state. Email and username are unique within an app, so the same person can use different passwords and account details in separate apps.</p>
+          <p>`identity.accounts` stores the password credential for that local account. `identity.user_configs` stores its ban and account-status fields. Each account row itself belongs to one app, so no separate membership record is needed.</p>
         </DocSection>
 
         <DocSection title="Sessions and app credentials">
           <p>`auth.sessions` stores active login sessions and binds each session to its user and application. Access tokens identify the app audience, while session checks consult the database before allowing protected use.</p>
-          <p>`apps.application_credentials` stores an app’s credential record. The one-time secret is hashed, and `apps.application_credential_scopes` lists the operations that credential may call.</p>
+          <p>`apps.application_credentials` stores the current app credential. The one-time secret is hashed. Issuing a replacement revokes the previous key in the same transaction.</p>
         </DocSection>
 
-        <DocSection title="App-owned policies">
-          <p>`system.policy_definitions` describes policy keys, defaults, and types. `system.policy_allowed_values` lists accepted catalog values. An app can store immutable overrides in `apps.application_policy_entries`; the effective value comes from that app’s entry or the catalog default.</p>
-          <Callout title="The app owns its access rules">
-            <p>There is no service-wide role model for consuming apps. Apps keep their business roles and permissions in their own systems.</p>
+        <DocSection title="Local sessions and challenges">
+          <p>`auth.sessions` references the local user and application. Login, refresh, token verification, and self-service session routes all check the matching application.</p>
+          <p>`challenges.otp_challenges` stores OTP digests and account bindings. Token proofs and action tokens remain in process memory. Email verification is recorded on the app-local user.</p>
+          <Callout title="Business access stays with the app">
+            <p>This service authenticates local accounts. Each consuming app continues to manage its own business roles and permissions.</p>
           </Callout>
         </DocSection>
 
         <DocSection title="Supporting schemas">
           <p>The migrations also define `security` records for audit, login attempts, lockouts, and app security rules, plus `events` records for app events and webhook subscriptions. The `challenges` schema stores verification and other challenge state.</p>
-          <p>Schema changes are recorded in `src/database/migrations` and applied with `make run_migration`.</p>
+          <p>For the new model, use the consolidated baselines with a fresh database, then apply them with `make run_migration`.</p>
         </DocSection>
       </div>
     </DocsPage>

@@ -15,8 +15,6 @@ export class UserConfig {
   isBanned!: boolean;
   @Column({ name: 'ban_expires_at', type: 'timestamptz', nullable: true })
   banExpiresAt?: Date;
-  @Column({ name: 'session_limit_override', type: 'integer', nullable: true })
-  sessionLimitOverride?: number;
   @Column({
     name: 'creation_source',
     type: 'text',

@@ -1,9 +1,8 @@
 import { Body, Controller, HttpCode, Post, Req, UseGuards } from '@nestjs/common';
 import type { Request } from 'express';
-import { RequireAppCredentialOnly, RequireAppScopes } from '../../../common/security/app-scopes';
+import { RequireAppCredentialOnly } from '../../../common/security/app-credential-only.decorator';
 import { successResponse } from '../../../common';
 import { ApiKeyGuard } from '../../auth/guards/api-key.guard';
-import { OptionalUserSessionGuard } from '../guards/optional-user-session.guard';
 import { AccountRecoveryActionDto } from '../dtos/challenge-action.dto';
 import { AccountRecoveryApplyService } from '../services/account-recovery-apply.service';
 
@@ -19,17 +18,13 @@ export class AccountRecoveryController {
   @Post()
   @HttpCode(200)
   @RequireAppCredentialOnly()
-  @RequireAppScopes('users:restore-account')
-  @UseGuards(OptionalUserSessionGuard)
   async apply(@Body() body: AccountRecoveryActionDto, @Req() request: RequestWithCredential) {
     const result = await this.recoverAccount.execute({
       appId: request.applicationCredential?.appId ?? '',
       challengeId: body.challengeId,
       actionToken: body.actionToken,
-      email: body.email,
       newPassword: body.newPassword,
-      currentPassword: body.currentPassword,
     });
-    return successResponse('The account access was restored.', result);
+    return successResponse('This app account was restored.', result);
   }
 }

@@ -10,13 +10,11 @@ import { RevokeSessionsService } from './services/revoke-sessions.service';
 import { UserSessionGuard } from './guards/user-session.guard';
 import { SessionsController } from './controllers/sessions.controller';
 import { JwksController } from './controllers/jwks.controller';
-import { SessionIpBindingService } from './services/session-ip-binding.service';
-import { PolicyModule } from '../policies';
 import { SecurityModule } from '../security';
 import { EventsModule } from '../events/events.module';
 
 @Module({
-  imports: [JwtModule.register({}), PolicyModule, SecurityModule, EventsModule],
+  imports: [JwtModule.register({}), SecurityModule, EventsModule],
   controllers: [AuthController, SessionsController, JwksController],
   providers: [
     ApiKeyGuard,
@@ -26,8 +24,7 @@ import { EventsModule } from '../events/events.module';
     ListSessionsService,
     RevokeSessionsService,
     UserSessionGuard,
-    SessionIpBindingService,
   ],
-  exports: [JwtModule, SessionIpBindingService],
+  exports: [JwtModule],
 })
 export class AuthModule {}

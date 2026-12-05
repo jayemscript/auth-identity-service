@@ -32,7 +32,7 @@ export class UsernameChangeApplyService {
     const username = input.newUsername.trim().toLowerCase();
     if (claim.userId !== input.userId || claim.target !== username || claim.data.newUsername !== username)
       throw new BadRequestException('The challenge action token is invalid for this username.');
-    if (!claim.grantId || claim.credentialVersion === null || !claim.sessionId)
+    if (claim.credentialVersion === null || !claim.sessionId)
       throw new BadRequestException('The challenge action token is invalid for this operation.');
 
     return withMutationFallback(() => this.dataSource.transaction(async (tx) => {
@@ -41,9 +41,10 @@ export class UsernameChangeApplyService {
          JOIN identity.user_configs config ON config.user_id = users.id
            AND config.status = 'active'
            AND (NOT config.is_banned OR config.ban_expires_at <= now())
-         WHERE users.id = $1 AND users.deleted_at IS NULL
+         WHERE users.id = $1 AND users.application_id = $2
+           AND users.deleted_at IS NULL AND users.email_verified_at IS NOT NULL
          FOR UPDATE OF users, config`,
-        [claim.userId],
+        [claim.userId, input.appId],
       );
       if (!user) throw new ConflictException('The account is no longer active.');
       assertCredentialVersion(user, claim.credentialVersion);
@@ -59,23 +60,17 @@ export class UsernameChangeApplyService {
         [claim.sessionId, claim.userId, input.appId],
       );
       assertRecentSessionRow(session);
-      const [grant] = await tx.query(
-        `SELECT id FROM identity.user_application_access
-         WHERE id = $1 AND user_id = $2 AND application_id = $3
-           AND status = 'active' AND email_verified_at IS NOT NULL FOR UPDATE`,
-        [claim.grantId, claim.userId, input.appId],
-      );
-      if (!grant) throw new ConflictException('The verified identity app grant is no longer active.');
       const [collision] = await tx.query(
-        `SELECT id FROM identity.users WHERE lower(username::text) = $1 AND id <> $2 FOR UPDATE`,
-        [username, claim.userId],
+        `SELECT id FROM identity.users
+         WHERE application_id = $1 AND lower(username::text) = $2 AND id <> $3 FOR UPDATE`,
+        [input.appId, username, claim.userId],
       );
       if (collision) throw new ConflictException('That username is already in use.');
       const [changed] = await tx.query(
         `UPDATE identity.users SET username = $1,
            credential_version = credential_version + 1, updated_at = now()
-         WHERE id = $2 RETURNING id, updated_at`,
-        [username, claim.userId],
+         WHERE id = $2 AND application_id = $3 RETURNING id, updated_at`,
+        [username, claim.userId, input.appId],
       );
       await revokeUserSessions(tx, {
         userId: claim.userId!,

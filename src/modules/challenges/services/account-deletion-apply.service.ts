@@ -28,7 +28,7 @@ export class AccountDeletionApplyService {
       actionToken: input.actionToken,
       sessionId: input.sessionId,
     });
-    if (claim.userId !== input.userId || claim.target !== 'delete-account' || !claim.grantId || !claim.sessionId)
+    if (claim.userId !== input.userId || claim.target !== 'delete-account' || !claim.sessionId)
       throw new BadRequestException('The challenge action token is invalid for this account.');
 
     return withMutationFallback(() => this.dataSource.transaction(async (tx) => {
@@ -37,9 +37,10 @@ export class AccountDeletionApplyService {
          JOIN identity.user_configs config ON config.user_id = users.id
            AND config.status = 'active'
            AND (NOT config.is_banned OR config.ban_expires_at <= now())
-         WHERE users.id = $1 AND users.deleted_at IS NULL
+         WHERE users.id = $1 AND users.application_id = $2
+           AND users.deleted_at IS NULL AND users.email_verified_at IS NOT NULL
          FOR UPDATE OF users, config`,
-        [claim.userId],
+        [claim.userId, input.appId],
       );
       if (!user) throw new ConflictException('The account is no longer active.');
       assertCredentialVersion(user, claim.credentialVersion);
@@ -55,26 +56,12 @@ export class AccountDeletionApplyService {
         [claim.sessionId, claim.userId, input.appId],
       );
       assertRecentSessionRow(session);
-      const [grant] = await tx.query(
-        `SELECT id FROM identity.user_application_access
-         WHERE id = $1 AND user_id = $2 AND application_id = $3
-           AND status = 'active' AND email_verified_at IS NOT NULL FOR UPDATE`,
-        [claim.grantId, claim.userId, input.appId],
-      );
-      if (!grant) throw new ConflictException('The verified identity app grant is no longer active.');
       const [deleted] = await tx.query(
         `UPDATE identity.users SET deleted_at = now(), deletion_reason = 'user_requested',
            credential_version = credential_version + 1, updated_at = now()
-         WHERE id = $1 RETURNING id, deleted_at`,
-        [claim.userId],
+         WHERE id = $1 AND application_id = $2 RETURNING id, deleted_at`,
+        [claim.userId, input.appId],
       );
-      const grants = await tx.query(
-        `UPDATE identity.user_application_access
-         SET status = 'revoked', revoked_at = now(), revocation_reason = 'account_deleted'
-         WHERE user_id = $1 AND status = 'active'
-         RETURNING application_id`,
-        [claim.userId],
-      ) as Array<{ application_id: string }>;
       await revokeUserSessions(tx, {
         userId: claim.userId!,
         actorUserId: claim.userId!,
@@ -82,22 +69,6 @@ export class AccountDeletionApplyService {
         auditLog: this.auditLog,
         publishEvent: this.publishEvent,
       });
-      for (const grantApp of grants) {
-        await this.auditLog.execute(tx, {
-          applicationId: grantApp.application_id,
-          actorUserId: claim.userId,
-          targetUserId: claim.userId,
-          action: 'user.app_access.revoked',
-          changes: { reason: 'account_deleted' },
-        });
-        await this.publishEvent.execute(tx, {
-          applicationId: grantApp.application_id,
-          eventType: 'user.app_access.revoked',
-          aggregateType: 'user',
-          aggregateId: claim.userId!,
-          payload: { userId: claim.userId! },
-        });
-      }
       await this.auditLog.execute(tx, {
         applicationId: input.appId,
         actorUserId: claim.userId,

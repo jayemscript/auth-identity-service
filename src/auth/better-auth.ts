@@ -50,6 +50,13 @@ function createOptions(): BetterAuthOptions {
         updatedAt: 'updated_at',
       },
       additionalFields: {
+        applicationId: {
+          type: 'string',
+          fieldName: 'application_id',
+          required: false,
+          input: false,
+          returned: false,
+        },
         phoneNumber: {
           type: 'string',
           fieldName: 'phone_number',

@@ -1,75 +1,70 @@
-# S02 · Authentication challenges
+# S02 · Passwordless authentication and new-device checks
 
-**Status:** Proposed specification  
-**Purpose:** Add app-opt-in passwordless sign-in and new-device verification on S01's simple challenge engine.  
-**Dependencies:** S01 typed purpose registry, PostgreSQL OTP storage, single-process token storage, app grants and policies, device recognition, shared session finalizer.
+**Status:** proposed follow-on; depends on completing S01 and its Postman walkthrough.
+
+## Scope
+
+Add email OTP sign-in, magic-link token sign-in, and email OTP or token verification for a new device. These flows authenticate an existing account in the app selected by X-App-Id. They do not register accounts, link accounts, create SSO, send messages, or create an app membership record.
+
+The consuming app decides whether to show these sign-in choices. There is no app policy table, per-app auth configuration, or per-credential scope list. The service's typed challenge registry defines allowed purposes and methods. Its issue response returns proof to the app caller; the app handles any presentation or delivery outside this service.
 
 ## Current behavior and target
 
-Password login currently calls Better Auth and creates an internal database session before all service grant and policy checks finish. Device recognition stores an app/user digest but does not authenticate a user. Magic-link and email-OTP values in the policy catalog are not implemented.
+Password login finds an app-local identity using the selected app and creates a session only after checking its password, verification status, account state, IP rules, device record, and fixed session limits. Device recognition stores an app/user digest but does not authenticate a user.
 
-Add email OTP sign-in, magic-link sign-in, and OTP/link verification for a new device when the app enables it. These flows require an existing eligible identity and grant. They never register users or create grants. Every primary method uses the same service-owned session finalizer. No usable session or token exists until all applicable checks pass.
-
-## Configuration
-
-App policies enable email OTP, magic-link token proofs, and new-device email verification. The consuming backend receives the proof in the issue response and owns delivery and confirmation pages. Use the S01 issue → verify → apply shape and fixed typed-registry method defaults; do not add a callback receiver or challenge app JSON. Existing auth.methods controls allowed methods. Account approval, IP rules, device policy, MFA, and session limits remain enforced. New methods default off. Require scoped app credentials and reject the shared service key.
+All sign-in methods will use one session finalizer. It rechecks the app-local user, password credential version where relevant, verification state, ban/status, IP rules, MFA continuation when S03 exists, device state, and session limit before issuing service tokens.
 
 ## API contract
 
-| POST route | Scope | Request | Result |
-| --- | --- | --- | --- |
-| /v1/auth/passwordless/email-otp | auth:passwordless | email, optional deviceId | Opaque 202 metadata |
-| /v1/auth/passwordless/magic-link | auth:passwordless | email, optional deviceId | Opaque 202 metadata |
-| /v1/auth/passwordless/{challengeId}/complete | auth:passwordless | proof, deviceId | Existing token-pair envelope after finalization |
-| /v1/auth/device-verification | auth:device-verify | Primary-auth continuation or recent session, method | 202 metadata |
-| /v1/auth/device-verification/{challengeId}/complete | auth:device-verify | Proof and the same continuation or session | Finalized session result |
+All routes require the active credential for the app in X-App-Id. No service key, operation scopes, or user membership grant is used.
 
-Use JSON POST bodies and the shared response envelope. Return the same 202 shape for unknown and ineligible identities. Use generic invalid-proof errors, 400 validation, 401 authentication, 403 scope/policy denial, 409 session cap, 429 with Retry-After, and 503 when challenge storage is unavailable. Do not put proof in query parameters. A consuming app may build an app-owned confirmation page; it submits proof through the verification POST after explicit user confirmation.
+| POST route | Request | Result |
+| --- | --- | --- |
+| /v1/auth/passwordless/email-otp | email, optional deviceId | Opaque 202 challenge metadata |
+| /v1/auth/passwordless/magic-link | email, optional deviceId | Opaque 202 challenge metadata |
+| /v1/auth/passwordless/{challengeId}/verify | proof | Short-lived action token |
+| /v1/auth/passwordless/{challengeId}/complete | challengeId, actionToken, optional deviceId | Token pair after finalization |
+| /v1/auth/device-verification | challenge ID from a pending login, method | 202 challenge metadata |
+| /v1/auth/device-verification/{challengeId}/verify | proof and the same pending login | Short-lived action token |
+| /v1/auth/device-verification/{challengeId}/complete | challengeId, actionToken and pending login | Finalized session result |
+
+Return the same issuance response for unknown and ineligible email addresses. Use generic invalid-proof errors, 400 for malformed input, 401 for invalid credentials or session, 403 for wrong-app/account state, 409 for session-cap conflicts, 429 with Retry-After, and 503 when challenge storage is unavailable. Never put proof in a query parameter.
 
 ## Business rules
 
-Bind each proof to app, user, method, current credential version, active grant, expiry, and a browser transaction ID when same-browser completion is required. If cross-device handoff is supported, make the user confirm it through an explicit app operation. Do not auto-create users during issue or completion.
-
-Completion consumes proof once and rechecks user state, app grant, email approval, credential version, IP rules, device policy, MFA, and session cap under the shared finalizer. A pending MFA or device check cannot leave a usable Better Auth session. Sign service tokens only after the final session transaction commits. Record new device only after successful finalization.
-
-Email OTP and magic links prove mailbox control. They are primary methods with mailbox-level assurance, not an independent MFA factor. A passwordless email flow cannot satisfy a separate MFA requirement. A new-device challenge is a step-up and device identifiers do not count as authenticators.
-
-Password reset and sign-in can race. Capture credential version before password verification and compare under lock before creating the session. If it changed, require another sign-in. Preserve existing behavior when new app settings are off.
+- Passwordless email and magic links are mailbox proof for an existing active, verified app account. They never create an account.
+- New-device verification is bound to the app-local user, device digest, login continuation, expiry, and credential version.
+- Email OTP and magic links are primary sign-in methods with mailbox-level assurance. They do not satisfy a separate MFA factor.
+- A pending challenge or device check cannot create a usable session or token. Verify consumes proof once; completion uses a single-use action token and one shared session finalizer.
+- A password reset racing with password login increments credential_version. Login compares the captured version under the user lock before it creates a session.
+- Keep the S01 fixed session defaults: 15-minute access token, seven-day idle window, 30-day hard lifetime, at most three active sessions per account, least-recently-refreshed eviction on the fourth login, and refresh reuse detection.
+- OTP proof remains in PostgreSQL through service restart. Token proofs and action tokens are process-local and require one service instance; reissue after restart.
 
 ## ERD
 
-OTP challenges use S01 PostgreSQL storage. Token proofs and action-token continuations use S01's bounded process memory and disappear on restart; token-based sign-in therefore requires one service instance until a later distributed challenge store is explicitly designed.
-
 ~~~mermaid
 erDiagram
-  USERS ||--o{ USER_APPLICATION_ACCESS : has
-  USERS ||--o{ SESSIONS : owns
-  USERS ||--o{ USER_DEVICES : recognizes
-  APPLICATIONS ||--o{ USER_APPLICATION_ACCESS : grants
-  APPLICATIONS ||--o{ SESSIONS : scopes
-  APPLICATIONS ||--o{ USER_DEVICES : scopes
-  USERS {
+  APPLICATION ||--o{ USER : owns
+  USER ||--o{ SESSION : opens
+  APPLICATION ||--o{ SESSION : scopes
+  USER ||--o{ USER_DEVICE : recognizes
+  APPLICATION ||--o{ USER_DEVICE : scopes
+  USER ||--o{ OTP_CHALLENGE : receives
+  USER {
     text id PK
-    citext email UK
+    uuid application_id FK
+    citext email
     bigint credential_version
     timestamptz deleted_at
   }
-  USER_APPLICATION_ACCESS {
-    uuid id PK
-    text user_id FK
-    uuid application_id FK
-    text status
-    timestamptz email_verified_at
-    timestamptz last_successful_login_at
-  }
-  SESSIONS {
+  SESSION {
     text id PK
     text user_id FK
     uuid application_id FK
-    text device_id FK
+    uuid device_id FK
     timestamptz revoked_at
   }
-  USER_DEVICES {
+  USER_DEVICE {
     uuid id PK
     text user_id FK
     uuid application_id FK
@@ -77,29 +72,30 @@ erDiagram
     timestamptz first_seen_at
     timestamptz last_seen_at
   }
+  OTP_CHALLENGE {
+    text challenge_id PK
+    text user_id FK
+    uuid application_id FK
+    text purpose
+    text proof_digest
+    timestamptz expires_at
+  }
 ~~~
 
 ## Constraints and migration
 
-Reuse existing grants, sessions, and app/user device digest uniqueness. Add the credential version and per-grant login timestamp if S01 has not. Add partial active-grant lookup index only if current unique index does not serve finalization. Keep method enablement in app policies and the typed purpose registry. If auth.methods needs an email OTP enum, add only that recognized value to the TypeScript catalog and forward migration. Refactor password login through the common finalizer without changing current token shape when the new methods are disabled.
+S01 already makes user identity app-local, binds sessions to that app, and supplies device recognition. Add only fields or indexes needed for a pending login continuation and device verification, with FKs to application_id + user_id. Do not add grants, policy rows, scopes, or app configuration. Reuse the OTP challenge table and process memory token store.
 
 ## Postman walkthrough
 
-Use bootstrapped test users and an app credential with auth:passwordless and auth:device-verify. Postman can submit the proof returned by issue directly; no delivery receiver is required for the API contract.
+Use an app credential and a verified app-local account. Postman receives proof directly from issue; no mail provider or callback is needed for API testing.
 
-1. Request OTP for known and unknown emails. Compare 202 shapes and confirm no identity is created.
-2. Complete valid OTP and verify tokens appear only after a session is committed.
-3. Request a magic link. GET its confirmation page and verify proof remains unconsumed. Complete only through explicit POST.
-4. Require new-device proof. Confirm sign-in returns no normal token before proof and exactly one session afterward.
-5. Exercise revoked grants, deletion, approval denial, wrong app/user, expiry, replay, parallel completion, password-reset/login race, and process-memory restart. OTP proofs should remain verifiable across a restart while token proofs should require reissue.
+1. Request OTP and magic-link challenges for known and unknown emails. Compare 202 response shapes.
+2. Verify a valid proof and confirm no session exists until completion.
+3. Complete a valid passwordless challenge and confirm one session and token pair are returned.
+4. Start new-device verification and confirm no normal token is returned before completion.
+5. Test wrong app, wrong account, expiry, replay, concurrent completion, password reset/login race, and process restart.
 
 ## References
 
-[Authentication API](../api/02-authentication.md) · [Better Auth Email OTP](https://better-auth.com/docs/plugins/email-otp) · [Better Auth Magic Link](https://better-auth.com/docs/plugins/magic-link) · [NIST out-of-band authenticators](https://pages.nist.gov/800-63-4/sp800-63b.html#out-of-band-authenticators)
-
-
-
-
-
-
-
+[S01 identity challenges](./S01-identity-challenges.md) · [Authentication API](../api/02-authentication.md) · [Better Auth Email OTP](https://better-auth.com/docs/plugins/email-otp) · [Better Auth Magic Link](https://better-auth.com/docs/plugins/magic-link) · [NIST out-of-band authenticators](https://pages.nist.gov/800-63-4/sp800-63b.html#out-of-band-authenticators)

@@ -23,6 +23,7 @@ export class ChallengeVerificationService {
     purpose: ChallengePurpose;
     challengeId: string;
     proof: string;
+    sessionId?: string;
   }): Promise<{ actionToken: string; expiresAt: string }> {
     try {
       return await this.verify(input);
@@ -39,6 +40,7 @@ export class ChallengeVerificationService {
     purpose: ChallengePurpose;
     challengeId: string;
     proof: string;
+    sessionId?: string;
   }): Promise<{ actionToken: string; expiresAt: string }> {
     const now = Date.now();
     const proofDigest = this.cryptography.digest(input.proof);
@@ -48,6 +50,7 @@ export class ChallengeVerificationService {
         appId: input.appId,
         purpose: input.purpose,
         proofDigest,
+          sessionId: input.sessionId,
         now: new Date(now),
       })
       : input.challengeId.startsWith('token_')
@@ -56,6 +59,7 @@ export class ChallengeVerificationService {
           appId: input.appId,
           purpose: input.purpose,
           digest: proofDigest,
+          sessionId: input.sessionId,
           now,
         })
         : undefined;

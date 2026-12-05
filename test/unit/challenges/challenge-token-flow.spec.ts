@@ -46,7 +46,7 @@ describe('challenge proof and action-token business functions', () => {
       actionToken: verified.actionToken,
     });
     expect(action).toMatchObject({
-      appId: 'app-id', purpose: 'email-verification', userId: 'user-1', grantId: 'grant-1',
+      appId: 'app-id', purpose: 'email-verification', userId: 'user-1',
     });
     expect(() => claim.execute({
       appId: 'app-id', purpose: 'email-verification', challengeId: 'token_one',
@@ -84,8 +84,30 @@ describe('challenge proof and action-token business functions', () => {
     });
     expect(store.claimAction({
       id: 'otp_action', appId: 'app-id', purpose: 'email-change',
+      digest: cryptography.digest('action-secret'), sessionId: 'other-session', now,
+    })).toBeUndefined();
+    expect(store.claimAction({
+      id: 'otp_action', appId: 'app-id', purpose: 'email-change',
       digest: cryptography.digest('action-secret'), sessionId: 'session-1', now,
     })).toMatchObject({ target: 'new@example.test', data: { newEmail: 'new@example.test' } });
+  });
+
+  it('does not let another user session verify a session-bound challenge', async () => {
+    store.issueToken(tokenChallenge({
+      id: 'token_session_bound',
+      purpose: 'email-change',
+      sessionId: 'session-1',
+      expiresAt: now + 60_000,
+      proofDigest: cryptography.digest('session-proof'),
+    }));
+    await expect(verify.execute({
+      appId: 'app-id', purpose: 'email-change', challengeId: 'token_session_bound',
+      proof: 'session-proof', sessionId: 'other-session',
+    })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(verify.execute({
+      appId: 'app-id', purpose: 'email-change', challengeId: 'token_session_bound',
+      proof: 'session-proof', sessionId: 'session-1',
+    })).resolves.toHaveProperty('actionToken');
   });
 
   it('exchanges a successfully claimed database OTP for a memory action token', async () => {

@@ -31,10 +31,9 @@ export class EmailChangeApplyService {
     });
     const newEmail = input.newEmail.trim().toLowerCase();
     const userId = claim.userId;
-    const grantId = claim.grantId;
-    if (!userId || !grantId || userId !== input.userId || claim.target !== newEmail || claim.data.newEmail !== newEmail)
+    if (!userId || userId !== input.userId || claim.target !== newEmail || claim.data.newEmail !== newEmail)
       throw new BadRequestException('The challenge action token is invalid for this email address.');
-    if (!claim.grantId || claim.credentialVersion === null || !claim.sessionId)
+    if (claim.credentialVersion === null || !claim.sessionId)
       throw new BadRequestException('The challenge action token is invalid for this operation.');
 
     return withMutationFallback(() => this.dataSource.transaction(async (tx) => {
@@ -43,9 +42,10 @@ export class EmailChangeApplyService {
          JOIN identity.user_configs config ON config.user_id = users.id
            AND config.status = 'active'
            AND (NOT config.is_banned OR config.ban_expires_at <= now())
-         WHERE users.id = $1 AND users.deleted_at IS NULL
+         WHERE users.id = $1 AND users.application_id = $2
+           AND users.deleted_at IS NULL AND users.email_verified_at IS NOT NULL
          FOR UPDATE OF users, config`,
-        [userId],
+        [userId, input.appId],
       );
       if (!user) throw new ConflictException('The account is no longer active.');
       assertCredentialVersion(user, claim.credentialVersion);
@@ -61,30 +61,18 @@ export class EmailChangeApplyService {
         [claim.sessionId, userId, input.appId],
       );
       assertRecentSessionRow(session);
-      const [grant] = await tx.query(
-        `SELECT id FROM identity.user_application_access
-         WHERE id = $1 AND user_id = $2 AND application_id = $3
-           AND status = 'active' FOR UPDATE`,
-        [grantId, userId, input.appId],
-      );
-      if (!grant) throw new ConflictException('The identity app grant is no longer active.');
       const [collision] = await tx.query(
-        `SELECT id FROM identity.users WHERE lower(email::text) = $1 AND id <> $2 FOR UPDATE`,
-        [newEmail, userId],
+        `SELECT id FROM identity.users
+         WHERE application_id = $1 AND lower(email::text) = $2 AND id <> $3 FOR UPDATE`,
+        [input.appId, newEmail, userId],
       );
       if (collision) throw new ConflictException('That email address is already in use.');
       const [changed] = await tx.query(
         `UPDATE identity.users SET email = $1, email_verified = true,
            email_verified_at = now(), credential_version = credential_version + 1,
            updated_at = now()
-         WHERE id = $2 RETURNING id, updated_at`,
-        [newEmail, claim.userId],
-      );
-      await tx.query(
-        `UPDATE identity.user_application_access
-         SET email_verified_at = CASE WHEN application_id = $2 THEN now() ELSE NULL END
-         WHERE user_id = $1 AND status = 'active'`,
-        [userId, input.appId],
+         WHERE id = $2 AND application_id = $3 RETURNING id, updated_at`,
+        [newEmail, claim.userId, input.appId],
       );
       await revokeUserSessions(tx, {
         userId,

@@ -1,6 +1,5 @@
 import {
   BadRequestException,
-  ForbiddenException,
   HttpException,
   type ExecutionContext,
 } from '@nestjs/common';
@@ -11,7 +10,6 @@ import { RateLimitGuard } from './rate-limit.guard';
 import { RateLimitService } from './rate-limit.service';
 
 describe('RateLimitGuard', () => {
-  const originalRateLimiter = process.env.RATE_LIMITER;
   const service = { consume: jest.fn() } as unknown as RateLimitService;
   const reflector = { get: jest.fn() } as unknown as Reflector;
   let guard: RateLimitGuard;
@@ -19,20 +17,19 @@ describe('RateLimitGuard', () => {
   function createContext(options: {
     path?: string;
     headers?: Record<string, string>;
-    rawHeaders?: string[];
     controllerGuards?: unknown[];
   } = {}) {
     const handler = () => undefined;
     class Controller {}
+    const path = options.path ?? '/health';
     const request = {
       method: 'GET',
-      path: options.path ?? '/health',
+      path,
       baseUrl: '',
-      route: { path: options.path ?? '/health' },
+      route: { path },
       ip: '192.0.2.10',
       socket: { remoteAddress: '192.0.2.10' },
       headers: options.headers ?? {},
-      rawHeaders: options.rawHeaders ?? [],
     } as unknown as Request;
     const response = { setHeader: jest.fn() } as unknown as Response;
     const context = {
@@ -50,7 +47,6 @@ describe('RateLimitGuard', () => {
   }
 
   beforeEach(() => {
-    process.env.RATE_LIMITER = 'false';
     service.consume = jest.fn().mockResolvedValue({
       allowed: true,
       retryAfterSeconds: 60,
@@ -58,12 +54,7 @@ describe('RateLimitGuard', () => {
     guard = new RateLimitGuard(service, reflector);
   });
 
-  afterAll(() => {
-    if (originalRateLimiter === undefined) delete process.env.RATE_LIMITER;
-    else process.env.RATE_LIMITER = originalRateLimiter;
-  });
-
-  it('applies the service and route defaults to an unguarded route', async () => {
+  it('applies shared IP and route defaults to an unguarded route', async () => {
     const { context } = createContext();
 
     await expect(guard.canActivate(context)).resolves.toBe(true);
@@ -93,10 +84,9 @@ describe('RateLimitGuard', () => {
     expect(service.consume).toHaveBeenCalledTimes(1);
   });
 
-  it('rejects any override header when RATE_LIMITER is false', async () => {
+  it('rejects the removed per-request rate-limit override', async () => {
     const { context } = createContext({
-      headers: { 'rate-limit': '100' },
-      rawHeaders: ['rate-limit', '100'],
+      headers: { 'rate-limit': '150' },
     });
 
     await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
@@ -105,48 +95,13 @@ describe('RateLimitGuard', () => {
     expect(service.consume).toHaveBeenCalledTimes(1);
   });
 
-  it('rejects malformed and repeated override headers', async () => {
-    process.env.RATE_LIMITER = 'true';
-    const malformed = createContext({
-      headers: { 'rate-limit': '301' },
-      rawHeaders: ['rate-limit', '301'],
-    });
-    const repeated = createContext({
-      headers: { 'rate-limit': '100, 100' },
-      rawHeaders: ['rate-limit', '100', 'rate-limit', '100'],
-    });
-
-    await expect(guard.canActivate(malformed.context)).rejects.toBeInstanceOf(
-      BadRequestException,
-    );
-    await expect(guard.canActivate(repeated.context)).rejects.toBeInstanceOf(
-      BadRequestException,
-    );
-  });
-
-  it('rejects a valid override on routes without an app credential guard', async () => {
-    process.env.RATE_LIMITER = 'true';
+  it('does not duplicate the route counter used by an app credential', async () => {
     const { context } = createContext({
-      headers: { 'rate-limit': '150' },
-      rawHeaders: ['rate-limit', '150'],
-    });
-
-    await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
-      ForbiddenException,
-    );
-  });
-
-  it('records a valid override for the app credential guard', async () => {
-    process.env.RATE_LIMITER = 'true';
-    const { context, request } = createContext({
       path: '/v1/auth/login',
-      headers: { 'rate-limit': '150' },
-      rawHeaders: ['rate-limit', '150'],
       controllerGuards: [ApiKeyGuard],
     });
 
     await expect(guard.canActivate(context)).resolves.toBe(true);
-    expect(request['rateLimitOverride']).toBe(150);
     expect(service.consume).toHaveBeenCalledTimes(1);
   });
 

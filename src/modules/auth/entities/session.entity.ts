@@ -14,14 +14,18 @@ export class AuthSession {
   ipAddress?: string;
   @Column({ name: 'user_agent', type: 'text', nullable: true })
   userAgent?: string;
-  @Column({ name: 'application_id', type: 'uuid', nullable: true })
-  applicationId?: string;
-  @Column({ name: 'hard_expires_at', type: 'timestamptz', nullable: true })
-  hardExpiresAt?: Date;
+  @Column({ name: 'application_id', type: 'uuid' })
+  applicationId!: string;
+  @Column({ name: 'hard_expires_at', type: 'timestamptz' })
+  hardExpiresAt!: Date;
   @Column({ name: 'refresh_generation', type: 'integer', default: 0 })
   refreshGeneration!: number;
   @Column({ name: 'revoked_at', type: 'timestamptz', nullable: true })
   revokedAt?: Date;
   @Column({ name: 'last_refreshed_at', type: 'timestamptz', nullable: true })
   lastRefreshedAt?: Date;
+  @Column({ name: 'deleted_at', type: 'timestamptz', nullable: true })
+  deletedAt?: Date;
+  @Column({ name: 'device_id', type: 'uuid', nullable: true })
+  deviceId?: string;
 }
