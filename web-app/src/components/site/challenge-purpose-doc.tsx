@@ -248,6 +248,9 @@ export function ChallengePurposeDoc({
   const proof = challenge.defaultMethod === "otp" ? "123456" : "replace-with-token-from-issue";
   const issuePath = `/v1/challenges/${challenge.slug}`;
   const verifyPath = `/v1/challenges/${challenge.slug}/replace-with-challenge-id/verify`;
+  const verifyAuthorization = slug === "account-recovery"
+    ? "Use the same app credential used to issue the challenge. Account recovery does not require a signed-in user session or a Bearer access token."
+    : "Use the same app credential used to issue the challenge. Keep the same user session when this purpose requires one.";
 
   return (
     <DocsPage title={`${challenge.title} challenge`} description={challenge.description}>
@@ -312,7 +315,7 @@ export function ChallengePurposeDoc({
           path={`/v1/challenges/${challenge.slug}/:challengeId/verify`}
           title="2. Verify the proof"
           summary="Send the OTP or token from the issue response. A valid proof can be used once."
-          authorization="Use the same app credential used to issue the challenge. Keep the same user session when this purpose requires one."
+          authorization={verifyAuthorization}
           requestExample={formatJson({ proof })}
           responseStatus={200}
           responseMeaning="The proof matched and was consumed. Save the actionToken for the apply request; account data is still unchanged."
