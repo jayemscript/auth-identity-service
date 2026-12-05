@@ -1,5 +1,6 @@
 import {
   ConflictException,
+  ForbiddenException,
   Injectable,
   ServiceUnavailableException,
   UnauthorizedException,
@@ -50,11 +51,11 @@ export class LoginService {
     if (!appRow) throw new UnauthorizedException('This app could not be found or is currently unavailable.');
     const [knownUser] = await this.dataSource.query(
       `SELECT users.id, users.credential_version, users.name,
-              users.email_verified_at, credential.password_hash
+              users.email_verified_at, users.deleted_at, credential.password_hash
        FROM identity.users users
        LEFT JOIN identity.accounts credential
          ON credential.user_id = users.id AND credential.provider_id = 'credential'
-       WHERE users.application_id = $1 AND users.deleted_at IS NULL
+       WHERE users.application_id = $1
          AND (users.email = $2::citext OR users.username = $2::citext)
        LIMIT 1`,
       [appRow.id, identifier],
@@ -87,6 +88,15 @@ export class LoginService {
         await this.loginAttempts.recordFailure(tx, { applicationId: appRow.id, identifierHash, userId: knownUser?.id, ipAddress: input.ipAddress, threshold, durationMinutes });
       });
       throw new UnauthorizedException('The email, username, or password is incorrect.');
+    }
+
+    if (knownUser.deleted_at) {
+      const deletedAt = new Date(knownUser.deleted_at).toISOString();
+      throw new ForbiddenException({
+        code: 'ACCOUNT_DELETED',
+        message: `This account was deleted at ${deletedAt}.`,
+        details: { deletedAt },
+      });
     }
 
     const sessionId = randomUUID();

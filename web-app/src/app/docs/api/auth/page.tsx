@@ -56,7 +56,7 @@ export default function AuthApiPage() {
     "refreshTokenExpiresAt": "<ISO date-time>"
   }
 }`}
-          errors={["400 · Required fields or request values are invalid.", "401 · App, account, or password is invalid, or the account email is not verified.", "403 · The app or account is unavailable for sign-in.", "429 · The shared rate limit was reached.", "503 · Sign-in could not be completed temporarily."]}
+          errors={["400 · Required fields or request values are invalid.", "401 · App, account, or password is invalid, or the account email is not verified. Unknown accounts and wrong passwords receive the same response.", "403 · The app or account is unavailable. If the password matches a deleted account, code ACCOUNT_DELETED includes details.deletedAt; no session is created.", "429 · The shared rate limit was reached.", "503 · Sign-in could not be completed temporarily."]}
           rateLimit={defaultLimit}
           curl={`curl --request POST 'http://localhost:7000/v1/auth/login' \\
   ${appHeaders} \\

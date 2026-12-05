@@ -40,7 +40,7 @@ The issue response is intended for the trusted app backend. In local development
 | Email change | otp or token | PATCH /v1/identity/email | Recent session. Proof is issued for the exact new email address. |
 | Username change | otp or token | PATCH /v1/identity/username | Recent session. Proof is sent to the account's current verified email; apply uses the exact bound username. |
 | Account deletion | token only | POST /v1/identity/account-deletion | Recent session and fresh mailbox proof. Soft-delete only this app account and revoke its sessions. |
-| Account recovery | token only | POST /v1/identity/account-recovery | Restore only an account self-deleted in this app. Apply supplies newPassword. |
+| Account recovery | token only | POST /v1/identity/account-recovery | Restore only an account self-deleted in this app. Apply supplies newPassword; after successful mailbox proof, the response includes the original deletedAt timestamp. |
 
 The default method is OTP for purposes supporting both methods and token for deletion and recovery. OTPs are six digits, last five minutes, and allow five attempts. Token proofs last fifteen minutes. Action tokens last up to five minutes and never outlive their proof.
 

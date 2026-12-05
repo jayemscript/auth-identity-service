@@ -37,6 +37,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
     let message = 'Something went wrong. Please try again later.';
     let error = errorLabel(status);
     let code: string | undefined;
+    let responseDetails: Record<string, unknown> | undefined;
 
     if (exception instanceof HttpException) {
       status = exception.getStatus();
@@ -48,6 +49,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
           message?: string | string[];
           error?: string;
           code?: string;
+          details?: Record<string, unknown>;
         };
         if (Array.isArray(details.message)) message = details.message.join(' ');
         else if (details.message) message = details.message;
@@ -55,6 +57,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
           message = `${errorLabel(status)}. Please check your request and try again.`;
         error = details.error || errorLabel(status);
         code = details.code;
+        responseDetails = details.details;
       } else {
         message = `${errorLabel(status)}. Please check your request and try again.`;
       }
@@ -65,6 +68,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
       message,
       error,
       ...(code ? { code } : {}),
+      ...(responseDetails ? { details: responseDetails } : {}),
       timestamp: new Date().toISOString(),
       path: request.url,
     };

@@ -21,7 +21,7 @@ export class AccountRecoveryApplyService {
     challengeId: string;
     actionToken: string;
     newPassword: string;
-  }): Promise<{ userId: string; appId: string; restoredAt: Date }> {
+  }): Promise<{ userId: string; appId: string; deletedAt: Date; restoredAt: Date }> {
     const claim = await this.tokenClaim.execute({
       appId: input.appId,
       purpose: 'account-recovery',
@@ -55,6 +55,9 @@ export class AccountRecoveryApplyService {
         deletionReason: user.deletion_reason ?? null,
       }))
         throw new ConflictException('This account is not eligible for self-service recovery.');
+      const deletedAt = user.deleted_at instanceof Date
+        ? user.deleted_at
+        : new Date(user.deleted_at);
 
       const [account] = unwrapQueryRows<{ id: string }>(await tx.query(
         `UPDATE identity.accounts SET password_hash = $1, updated_at = now()
@@ -93,7 +96,7 @@ export class AccountRecoveryApplyService {
         aggregateId: userId,
         payload: { userId, source: 'challenge' },
       });
-      return { userId, appId: input.appId, restoredAt: new Date() };
+      return { userId, appId: input.appId, deletedAt, restoredAt: new Date() };
     }));
   }
 }

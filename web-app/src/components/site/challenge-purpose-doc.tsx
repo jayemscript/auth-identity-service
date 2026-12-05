@@ -196,10 +196,11 @@ export const CHALLENGE_PURPOSE_DOCS = {
     applyAuthorization: "Use the same app credential used to issue and verify the challenge.",
     applyRequiresSession: false,
     applyMessage: "This app account was restored.",
-    applyMeaning: "This app account was restored. Other app accounts are unchanged.",
+    applyMeaning: "This app account was restored. The response includes its original deletion time. Other app accounts are unchanged.",
     applyData: {
       userId: "replace-with-user-id",
       appId: "replace-with-app-id",
+      deletedAt: "<ISO 8601 timestamp of original deletion>",
       restoredAt: "<ISO 8601 timestamp>",
     },
     applyErrors: [
