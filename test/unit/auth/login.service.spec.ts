@@ -32,6 +32,13 @@ describe('LoginService', () => {
   const devices = { recognize: jest.fn() };
   const auditLog = { execute: jest.fn() };
   const publishEvent = { execute: jest.fn() };
+  const mfaCrypto = {
+    digest: jest.fn((value: string) => Buffer.from(value)),
+    generatePendingToken: jest.fn().mockReturnValue('pending-token'),
+  };
+  const rateLimits = { consume: jest.fn().mockResolvedValue({ allowed: true, retryAfterSeconds: 60 }) };
+  const mfaPhone = { verifySignInCode: jest.fn().mockResolvedValue(false) };
+  const mfaPasskey = { consumeSignInCeremony: jest.fn().mockResolvedValue(false) };
   let service: LoginService;
 
   const knownUser = {
@@ -83,6 +90,10 @@ describe('LoginService', () => {
       devices as never,
       auditLog as never,
       publishEvent as never,
+      mfaCrypto as never,
+      rateLimits as never,
+      mfaPhone as never,
+      mfaPasskey as never,
     );
     service = new LoginService(passwordCredentials, sessionFinalizer);
   });

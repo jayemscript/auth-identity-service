@@ -28,4 +28,8 @@ export class AuthSession {
   deletedAt?: Date;
   @Column({ name: 'device_id', type: 'uuid', nullable: true })
   deviceId?: string;
+  @Column({ name: 'mfa_method', type: 'text', nullable: true })
+  mfaMethod?: string | null;
+  @Column({ name: 'mfa_verified_at', type: 'timestamptz', nullable: true })
+  mfaVerifiedAt?: Date | null;
 }

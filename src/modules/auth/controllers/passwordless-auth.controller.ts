@@ -92,6 +92,15 @@ export class PasswordlessAuthController {
       if (!session) throw new BadRequestException('The challenge action token is invalid, expired, or already used.');
       return session;
     });
+    if ('kind' in finalized) {
+      response.status(HttpStatus.ACCEPTED);
+      return successResponse('MFA is required to finish signing in.', {
+        code: 'MFA_REQUIRED',
+        pendingToken: finalized.pendingToken,
+        expiresAt: finalized.expiresAt,
+        methods: finalized.methods,
+      });
+    }
     const { userName, ...tokens } = finalized;
     return successResponse(`Welcome, ${userName}! You are signed in.`, tokens);
   }

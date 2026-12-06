@@ -18,10 +18,15 @@ S02 adds passwordless sign-in by email OTP or token proof and an optional new-de
 
 Browse the [passwordless sign-in page](../web-app/src/app/docs/api/challenges/passwordless-login/page.tsx) and [new-device verification page](../web-app/src/app/docs/api/challenges/device-verification/page.tsx) for copyable cURL requests. See the [S02 specification](challenges/S02-authentication-challenges.md) for the complete contract, migrations, and verification walkthrough.
 
+## S03 multi-factor authentication
+
+S03 adds TOTP with two-code enrollment, single-use backup codes, verified-phone SMS, app-configured passkeys, and trusted-device management. Every fresh sign-in completes the enrolled factor before a session is issued. The app backend delivers SMS proofs; the identity service has no messaging provider. Refresh continues a session that already passed MFA.
+
+Browse the [authenticator setup](../web-app/src/app/docs/api/challenges/totp-enrollment/page.tsx), [SMS MFA](../web-app/src/app/docs/api/challenges/sms-mfa/page.tsx), [passkeys](../web-app/src/app/docs/api/challenges/passkeys/page.tsx), [MFA sign-in](../web-app/src/app/docs/api/challenges/mfa-sign-in/page.tsx), [MFA management](../web-app/src/app/docs/api/challenges/mfa-management/page.tsx), and [trusted devices](../web-app/src/app/docs/api/challenges/trusted-devices/page.tsx) pages for REST contracts and cURL examples. See the [S03 specification](challenges/S03-mfa-challenges.md) for storage, migrations, and the verification walkthrough.
+
 ## Later implementation sessions
 
-- [S03 MFA challenges](challenges/S03-mfa-challenges.md)
 - [S04 invitation challenges](challenges/S04-invitation-challenges.md)
 - [S05 security alerts](challenges/S05-security-alerts.md)
 
-Each later session builds on the completed challenge engine and is reviewed and verified separately.
+S04 and S05 build on the completed challenge engine and are reviewed and verified separately.

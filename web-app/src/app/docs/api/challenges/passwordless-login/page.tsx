@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 
 import { ApiEndpoint, ApiModulePagination } from "@/components/site/api-docs";
 import { Callout, DocsPage, DocSection } from "@/components/site/docs-layout";
@@ -27,6 +28,7 @@ export default function PasswordlessLoginPage() {
           <ul className="list-disc space-y-1 pl-5 text-sm leading-6 text-muted-foreground">
             <li>Use the selected app's registered credential. No user session is needed.</li>
             <li>The account must already exist in this app, be active, and have a verified email.</li>
+            <li>An account with MFA must also <Link className="underline underline-offset-4" href="/docs/api/challenges/mfa-sign-in">complete MFA sign-in</Link> after mailbox proof.</li>
             <li>An active S01 temporary login lock blocks completion until it expires or is cleared.</li>
             <li>OTP proofs expire after five minutes. Token proofs expire after 15 minutes. Both allow five attempts; action tokens expire within five minutes.</li>
             <li>An optional <code>deviceId</code> must be sent again at verify and complete. Omit it at issue to allow a link to be completed on another device.</li>
@@ -102,7 +104,7 @@ export default function PasswordlessLoginPage() {
   "proof": "123456"
 }`}
           responseStatus={200}
-          responseMeaning="The proof was accepted once. Keep the action token and complete the request to create the session."
+          responseMeaning="The proof was accepted once. Use the action token to continue sign-in."
           response={`{
   "message": "Challenge proof verified. Use the action token to finish signing in.",
   "data": {
@@ -121,13 +123,13 @@ export default function PasswordlessLoginPage() {
           method="POST"
           path="/v1/auth/passwordless/:challengeId/complete"
           title="3. Complete sign-in"
-          summary="Consume the action token and create an app-local session. The account must still be eligible and unlocked."
+          summary="Consume the action token and continue sign-in for an eligible, unlocked account."
           authorization="Use the same active app credential used to issue and verify the challenge."
           requestExample={`{
   "actionToken": "replace-with-action-token"
 }`}
           responseStatus={201}
-          responseMeaning="The service created a session and returned the access and refresh tokens. Save both tokens and replace them after refresh."
+          responseMeaning="An account without MFA receives a session and tokens. An MFA-enrolled account receives 202 with data.code MFA_REQUIRED and a pending token."
           response={`{
   "message": "Welcome, Sam! You are signed in.",
   "data": {

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 
 import { ApiEndpoint, ApiModulePagination } from "@/components/site/api-docs";
 import { Callout, DocsPage, DocSection } from "@/components/site/docs-layout";
@@ -26,6 +27,7 @@ export default function DeviceVerificationPage() {
 
         <DocSection title="What counts as a verified device">
           <p className="text-sm leading-6 text-muted-foreground">An observed device record is not trusted by itself. A device is trusted only after this challenge completes and the service records its current credential version with the new session. Changing the password makes it verify again. Email proof confirms mailbox access; it is not an MFA factor.</p>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">A trusted device skips the mailbox check. An account with MFA still receives <code>202 MFA_REQUIRED</code> after the primary checks and must <Link className="underline underline-offset-4" href="/docs/api/challenges/mfa-sign-in">complete MFA</Link> before the service creates a session. Users can <Link className="underline underline-offset-4" href="/docs/api/challenges/trusted-devices">list and forget their trusted devices</Link>.</p>
           <p className="mt-2 text-sm leading-6 text-muted-foreground">The route shares the 30-per-minute app-and-source-IP password limit and the same account failure counter with <code>/v1/auth/login</code>. Challenge issue is also limited to five per app account per minute.</p>
         </DocSection>
 
@@ -34,7 +36,7 @@ export default function DeviceVerificationPage() {
           method="POST"
           path="/v1/auth/device-verification"
           title="1. Sign in or start device verification"
-          summary="Check the password. A currently verified device signs in immediately; an unverified device receives an email challenge."
+          summary="Check the password and decide whether the device needs mailbox verification."
           authorization="The active app credential for X-App-Id. No Bearer token is required."
           requestExample={`{
   "identifier": "sam@example.com",
@@ -43,7 +45,7 @@ export default function DeviceVerificationPage() {
   "method": "otp"
 }`}
           responseStatus={202}
-          responseMeaning="For an unverified device, the route returns 202 and the challenge metadata below. If this device is already verified for the current credential version, the same route returns 201 with the normal session token response."
+          responseMeaning="A device that needs the mailbox check receives the challenge shown below. On a trusted device, this route returns 201 with a session or 202 with data.code MFA_REQUIRED if the account has MFA."
           response={`{
   "message": "Device verification is required. Complete the challenge before using this device.",
   "data": {
@@ -99,7 +101,7 @@ export default function DeviceVerificationPage() {
   "deviceId": "${deviceId}"
 }`}
           responseStatus={201}
-          responseMeaning="The session was created and the device is trusted for this credential version. Save the token pair."
+          responseMeaning="An MFA-enrolled account first receives 202 with data.code MFA_REQUIRED. Once all checks pass, the service creates the session and records the verified device."
           response={`{
   "message": "Welcome, Sam! You are signed in.",
   "data": {
@@ -118,7 +120,7 @@ export default function DeviceVerificationPage() {
 
         <ApiModulePagination
           previous={{ title: "Passwordless sign-in", href: "/docs/api/challenges/passwordless-login" }}
-          next={{ title: "Auth API", href: "/docs/api/auth" }}
+          next={{ title: "Set up an authenticator", href: "/docs/api/challenges/totp-enrollment" }}
         />
       </div>
     </DocsPage>

@@ -1,11 +1,9 @@
-import { Injectable } from '@nestjs/common';
-import type { AuthTokenPairResponseDto } from '../dtos';
+import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { PasswordCredentialService } from './password-credential.service';
-import { SessionFinalizerService } from './session-finalizer.service';
+import { MfaRequiredResult, SessionFinalizerService } from './session-finalizer.service';
+import type { FinalizedSession } from './session-finalizer.service';
 
-export interface LoginExecutionResult extends AuthTokenPairResponseDto {
-  userName: string;
-}
+export type LoginExecutionResult = FinalizedSession | MfaRequiredResult;
 
 @Injectable()
 export class LoginService {
@@ -33,7 +31,7 @@ export class LoginService {
       deviceId: credential.deviceId,
       recordPasswordSuccess: true,
     });
-    // Regular password login never asks the session finalizer to defer for device proof.
-    return session!;
+    if (!session) throw new ServiceUnavailableException('Sign-in is temporarily unavailable.');
+    return session;
   }
 }

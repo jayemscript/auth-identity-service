@@ -29,9 +29,15 @@ import { ChallengeOtpRepository } from './repositories/challenge-otp.repository'
 import { PasswordlessAuthController } from '../auth/controllers/passwordless-auth.controller';
 import { DeviceVerificationController } from '../auth/controllers/device-verification.controller';
 import { ChallengePurposeLockService } from './services/challenge-purpose-lock.service';
+import { MfaModule } from '../mfa/mfa.module';
+import { MfaFactorController } from '../mfa/mfa-factor.controller';
+import { MfaAuthController } from '../mfa/mfa-auth.controller';
+import { TrustedDeviceController } from '../mfa/trusted-device.controller';
+import { MfaPhoneManagementController, MfaPhoneSignInController } from '../mfa/mfa-phone.controller';
+import { MfaPasskeyManagementController, MfaPasskeySignInController } from '../mfa/mfa-passkey.controller';
 
 @Module({
-  imports: [AuthModule, SecurityModule, EventsModule, RateLimiterModule],
+  imports: [AuthModule, SecurityModule, EventsModule, RateLimiterModule, MfaModule],
   controllers: [
     ChallengeController,
     PasswordResetController,
@@ -42,6 +48,13 @@ import { ChallengePurposeLockService } from './services/challenge-purpose-lock.s
     AccountUnlockController,
     PasswordlessAuthController,
     DeviceVerificationController,
+    MfaFactorController,
+    MfaAuthController,
+    TrustedDeviceController,
+    MfaPhoneManagementController,
+    MfaPhoneSignInController,
+    MfaPasskeyManagementController,
+    MfaPasskeySignInController,
   ],
   providers: [
     ApiKeyGuard,

@@ -46,6 +46,7 @@ const apiLinks = [
   { title: "Identity", href: "/docs/api/identity" },
   { title: "App access", href: "/docs/api/identity/app-access" },
   { title: "Challenges", href: "/docs/api/challenges" },
+  { title: "MFA", href: "/docs/api/challenges/totp-enrollment" },
 ];
 
 const internalLinks = [

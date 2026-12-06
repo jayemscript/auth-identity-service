@@ -37,7 +37,7 @@ export class AuthController {
   async execute(
     @Body() body: LoginRequestDto,
     @Req() request: Request,
-    @Res({ passthrough: true }) response: Response,
+    @Res() response: Response,
   ) {
     response.setHeader('Cache-Control', 'no-store');
     const appId = request.header('x-app-id');
@@ -45,12 +45,19 @@ export class AuthController {
       throw new BadRequestException(
         'Choose an app by including its slug in the X-App-Id header.',
       );
-    const { userName, ...tokens } = await this.login.execute({
+    const result = await this.login.execute({
       ...body,
       appId,
       ipAddress: request.ip,
     });
-    return successResponse(`Welcome, ${userName}! You are signed in.`, tokens);
+    if ('kind' in result) {
+      return response.status(HttpStatus.ACCEPTED).json(successResponse(
+        'MFA is required to finish signing in.',
+        { code: 'MFA_REQUIRED', pendingToken: result.pendingToken, expiresAt: result.expiresAt, methods: result.methods },
+      ));
+    }
+    const { userName, ...tokens } = result;
+    return response.status(HttpStatus.CREATED).json(successResponse(`Welcome, ${userName}! You are signed in.`, tokens));
   }
 
   @Post('verify')

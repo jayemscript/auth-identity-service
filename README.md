@@ -27,6 +27,12 @@ pnpm start:dev
 
 Seed apps and users with the `apps` and `users` bootstrap commands; there is no separate policy or credential-scope bootstrap step.
 
+## Multi-factor authentication
+
+Before enabling MFA, set `MFA_TOTP_ENCRYPTION_KEY` in `.env` to a stable 32-byte key encoded as 64 hexadecimal characters. Generate one with `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`. Use the same key on every service instance and keep a protected backup; changing it makes existing TOTP secrets unreadable. Do not commit the generated value.
+
+Passkeys also need `MFA_PASSKEY_APPS_CONFIG`, a JSON object keyed by app slug with that app's relying-party ID and exact browser origins. The trusted app backend owns any OTP delivery: the service returns the SMS proof to that backend and does not connect to an SMS or email provider.
+
 Review the setup, authentication, credential, and database guides in the [`web-app`](web-app) documentation site. Run it locally with `cd web-app && pnpm install && pnpm dev`.
 
 ## Repository

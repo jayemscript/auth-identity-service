@@ -22,6 +22,54 @@ const DELETE_EXPIRED_OTP_CHALLENGES = `
   )
   SELECT count(*)::int AS deleted_count FROM deleted`;
 
+const DELETE_EXPIRED_MFA_ENROLLMENTS = `
+  WITH expired AS (
+    SELECT enrollment_id FROM auth.mfa_enrollments
+    WHERE expires_at < now()
+    ORDER BY expires_at, enrollment_id
+    LIMIT $1 FOR UPDATE SKIP LOCKED
+  ), deleted AS (
+    DELETE FROM auth.mfa_enrollments enrollment
+    USING expired WHERE enrollment.enrollment_id = expired.enrollment_id
+    RETURNING 1
+  ) SELECT count(*)::int AS deleted_count FROM deleted`;
+
+const DELETE_EXPIRED_MFA_PENDING_SIGNINS = `
+  WITH expired AS (
+    SELECT id FROM auth.mfa_pending_signins
+    WHERE expires_at < now() OR consumed_at < now() - interval '1 day'
+    ORDER BY expires_at, id
+    LIMIT $1 FOR UPDATE SKIP LOCKED
+  ), deleted AS (
+    DELETE FROM auth.mfa_pending_signins pending
+    USING expired WHERE pending.id = expired.id
+    RETURNING 1
+  ) SELECT count(*)::int AS deleted_count FROM deleted`;
+
+const DELETE_EXPIRED_MFA_PHONE_CHALLENGES = `
+  WITH expired AS (
+    SELECT id FROM auth.mfa_phone_challenges
+    WHERE expires_at < now() OR consumed_at < now() - interval '1 day'
+    ORDER BY expires_at, id
+    LIMIT $1 FOR UPDATE SKIP LOCKED
+  ), deleted AS (
+    DELETE FROM auth.mfa_phone_challenges challenge
+    USING expired WHERE challenge.id = expired.id
+    RETURNING 1
+  ) SELECT count(*)::int AS deleted_count FROM deleted`;
+
+const DELETE_EXPIRED_MFA_PASSKEY_CEREMONIES = `
+  WITH expired AS (
+    SELECT ceremony_id FROM auth.mfa_passkey_ceremonies
+    WHERE expires_at < now() OR consumed_at < now() - interval '1 day'
+    ORDER BY expires_at, ceremony_id
+    LIMIT $1 FOR UPDATE SKIP LOCKED
+  ), deleted AS (
+    DELETE FROM auth.mfa_passkey_ceremonies ceremony
+    USING expired WHERE ceremony.ceremony_id = expired.ceremony_id
+    RETURNING 1
+  ) SELECT count(*)::int AS deleted_count FROM deleted`;
+
 const ARCHIVE_EXPIRED_SESSIONS = `
   WITH selected AS (
     SELECT id
@@ -208,6 +256,20 @@ export class RetentionJobsService {
     }));
   }
 
+  @Cron('55 * * * *', {
+    name: 'cleanup-expired-mfa-state',
+    timeZone: 'UTC',
+    waitForCompletion: true,
+  })
+  cleanupExpiredMfaState(): Promise<void> {
+    return this.jobs.run('cleanup-expired-mfa-state', async (manager) => ({
+      expiredMfaEnrollmentsDeleted: await this.archiveInBatches(manager, DELETE_EXPIRED_MFA_ENROLLMENTS),
+      expiredMfaPendingSigninsDeleted: await this.archiveInBatches(manager, DELETE_EXPIRED_MFA_PENDING_SIGNINS),
+      expiredMfaPhoneChallengesDeleted: await this.archiveInBatches(manager, DELETE_EXPIRED_MFA_PHONE_CHALLENGES),
+      expiredMfaPasskeyCeremoniesDeleted: await this.archiveInBatches(manager, DELETE_EXPIRED_MFA_PASSKEY_CEREMONIES),
+    }));
+  }
+
   @Cron('20 * * * *', {
     name: 'cleanup-security-history',
     timeZone: 'UTC',
@@ -268,7 +330,7 @@ export class RetentionJobsService {
 
     for (let batch = 0; batch < MAX_BATCHES_PER_RUN; batch += 1) {
       const [result] = await manager.query(statement, [BATCH_SIZE]);
-      const archived = Number(result?.archived_count ?? 0);
+      const archived = Number(result?.archived_count ?? result?.deleted_count ?? 0);
       total += archived;
       if (archived < BATCH_SIZE) break;
     }

@@ -22,6 +22,13 @@ describe('SessionFinalizerService', () => {
   };
   const audit = { execute: jest.fn() };
   const publish = { execute: jest.fn() };
+  const mfaCrypto = {
+    digest: jest.fn((value: string) => Buffer.from(value)),
+    generatePendingToken: jest.fn().mockReturnValue('pending-token'),
+  };
+  const rateLimits = { consume: jest.fn().mockResolvedValue({ allowed: true, retryAfterSeconds: 60 }) };
+  const mfaPhone = { verifySignInCode: jest.fn().mockResolvedValue(false) };
+  const mfaPasskey = { consumeSignInCeremony: jest.fn().mockResolvedValue(false) };
   let service: SessionFinalizerService;
 
   const user = {
@@ -44,6 +51,7 @@ describe('SessionFinalizerService', () => {
     service = new SessionFinalizerService(
       jwt as never, dataSource as never, securityRules as never,
       loginAttempts as never, devices as never, audit as never, publish as never,
+      mfaCrypto as never, rateLimits as never, mfaPhone as never, mfaPasskey as never,
     );
   });
 
@@ -60,6 +68,24 @@ describe('SessionFinalizerService', () => {
     expect(loginAttempts.recordSuccess).not.toHaveBeenCalled();
     expect(devices.recognize).not.toHaveBeenCalled();
     expect(devices.markVerified).not.toHaveBeenCalled();
+  });
+
+  it('returns an MFA continuation before creating a session for an enrolled account', async () => {
+    tx.query.mockImplementation((sql: string) => Promise.resolve(
+      sql.includes('apps.applications') ? [{ id: 'app-a' }] :
+      sql.includes('identity.users') ? [user] :
+      sql.includes('auth.mfa_factors') ? [{ method: 'totp' }] :
+      sql.includes('count(*)') ? [{ count: 0 }] : [],
+    ));
+
+    const result = await service.execute({
+      appId: 'app-a', appSlug: 'merchant', userId: 'user-a', credentialVersion: '3',
+      expectedEmail: 'alex@example.test', identifierHash: 'a'.repeat(64), recordPasswordSuccess: true,
+    });
+
+    expect(result).toMatchObject({ kind: 'mfa-required', pendingToken: 'pending-token', methods: ['totp', 'backup-code'] });
+    expect(tx.query).not.toHaveBeenCalledWith(expect.stringContaining('INSERT INTO auth.sessions'), expect.anything());
+    expect(loginAttempts.recordSuccess).not.toHaveBeenCalled();
   });
 
   it('rejects a passwordless completion after the credential version changes', async () => {

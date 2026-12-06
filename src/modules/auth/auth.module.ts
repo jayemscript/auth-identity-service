@@ -14,9 +14,11 @@ import { SecurityModule } from '../security';
 import { EventsModule } from '../events/events.module';
 import { PasswordCredentialService } from './services/password-credential.service';
 import { SessionFinalizerService } from './services/session-finalizer.service';
+import { MfaModule } from '../mfa/mfa.module';
+import { RateLimiterModule } from '../rate-limiter/rate-limiter.module';
 
 @Module({
-  imports: [JwtModule.register({}), SecurityModule, EventsModule],
+  imports: [JwtModule.register({}), SecurityModule, EventsModule, MfaModule, RateLimiterModule],
   controllers: [AuthController, SessionsController, JwksController],
   providers: [
     ApiKeyGuard,

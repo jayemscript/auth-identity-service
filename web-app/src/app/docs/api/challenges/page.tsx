@@ -18,6 +18,42 @@ const authenticationChallenges = [
     description: "Ask for mailbox proof after a correct password when a device is not yet verified.",
     methods: "OTP or token",
   },
+  {
+    slug: "totp-enrollment",
+    title: "Set up an authenticator",
+    description: "Turn on MFA by confirming two codes from different authenticator periods.",
+    methods: "TOTP",
+  },
+  {
+    slug: "sms-mfa",
+    title: "Set up SMS MFA",
+    description: "Verify a phone number and use app-delivered codes as the account's MFA method.",
+    methods: "SMS OTP",
+  },
+  {
+    slug: "passkeys",
+    title: "Set up passkeys",
+    description: "Register a WebAuthn credential and use it as the account's MFA method.",
+    methods: "Passkey",
+  },
+  {
+    slug: "mfa-sign-in",
+    title: "Sign in with MFA",
+    description: "Finish a pending sign-in after the primary proof has passed.",
+    methods: "TOTP or backup code",
+  },
+  {
+    slug: "mfa-management",
+    title: "Manage MFA and backup codes",
+    description: "Read MFA status, replace backup codes, or disable the authenticator.",
+    methods: "Account settings",
+  },
+  {
+    slug: "trusted-devices",
+    title: "Trusted devices",
+    description: "List or forget devices that have passed the mailbox check.",
+    methods: "Account settings",
+  },
 ];
 
 export const metadata: Metadata = {
@@ -35,7 +71,7 @@ export default function ChallengesApiPage() {
         <Callout title="The simple flow">
           <p>
             Identity-change challenges use <strong>issue → verify → apply</strong>. Sign-in challenges use <strong>issue or start → verify → complete</strong>.
-            {" "}The trusted caller receives the proof; only apply or complete makes the requested change or creates a session.
+            {" "}For mailbox challenges, the trusted caller receives the proof. If the account has MFA, complete the additional authenticator or backup code step before a session is issued.
           </p>
         </Callout>
 
@@ -74,15 +110,16 @@ export default function ChallengesApiPage() {
           <ul className="list-disc space-y-2 pl-5 text-sm leading-6 text-muted-foreground">
             <li>Use the app credential in <code>X-API-Key</code> and its slug in <code>X-App-Id</code>.</li>
             <li>The trusted app backend receives the proof in the issue response and owns any delivery or link it builds. Postman can submit the returned proof directly.</li>
-            <li>OTPs expire in five minutes and allow five attempts. Token proofs expire in 15 minutes; action tokens expire within five minutes. OTPs are stored in PostgreSQL. Complete on the same service instance that verified the proof because action tokens stay in process memory. Token proofs must also be issued and verified on the same instance.</li>
+            <li>Issued email OTPs expire in five minutes and allow five attempts. Token proofs expire in 15 minutes and action tokens expire within five minutes. Issued email OTPs are stored in PostgreSQL. Complete on the same service instance that verified the proof because action tokens stay in process memory. Token proofs must also be issued and verified on the same instance.</li>
             <li>Every app-local account must verify its email before signing in. App credentials work for their own app and have no endpoint scopes.</li>
             <li>Set <code>CHALLENGE_SECRET</code> to a random secret of at least 32 characters.</li>
+            <li>MFA uses <code>MFA_TOTP_ENCRYPTION_KEY</code>; passkeys also need app-specific RP IDs and exact origins in <code>MFA_PASSKEY_APPS_CONFIG</code>. The service returns SMS codes to the app backend and has no email or SMS sender.</li>
           </ul>
         </DocSection>
 
         <DocSection title="Try the full flow">
           <p>
-            Each page has copyable cURL examples for its own steps. Run the same requests in Postman with your app slug and credential. Copy the proof from the issue or start response into verify, then copy the action token into apply or complete.
+            Each page has copyable cURL examples. Run the same requests in Postman with your app slug and credential. Use an authenticator app to generate TOTP codes for the MFA walkthrough.
           </p>
           <CodeBlock label="Headers used by challenge requests">{"X-App-Id: your-app-slug\nX-API-Key: your-credential-id.your-secret\nContent-Type: application/json"}</CodeBlock>
         </DocSection>
