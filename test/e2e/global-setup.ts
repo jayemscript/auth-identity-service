@@ -40,7 +40,6 @@ async function setup(): Promise<void> {
           'security.ip_rules',
           'security.email_domain_rules',
           'security.user_devices',
-          'events.event_catalog',
           'events.domain_events',
           'events.webhook_endpoints',
           'events.webhook_deliveries',

@@ -1,7 +1,7 @@
 import 'dotenv/config';
 import { readFile } from 'node:fs/promises';
 import { AppDataSource } from '../../../database/data-source';
-import { DOMAIN_EVENT_TYPES } from '../event-catalog';
+import { validateWebhookEventSubscriptions } from '../webhook-endpoint-validation';
 
 interface EndpointInput {
   key: string;
@@ -38,8 +38,7 @@ function validate(file: EndpointFile): void {
       }
       if (url.protocol !== 'https:' || !endpoint.secretRef?.trim())
         throw new Error(`Endpoint ${endpoint.key} requires HTTPS and a secretRef.`);
-      if (!Array.isArray(endpoint.subscriptions) || endpoint.subscriptions.some((event) => !(DOMAIN_EVENT_TYPES as readonly string[]).includes(event)))
-        throw new Error(`Endpoint ${endpoint.key} has an unsupported event subscription.`);
+      validateWebhookEventSubscriptions(endpoint.subscriptions, endpoint.key);
     }
   }
 }

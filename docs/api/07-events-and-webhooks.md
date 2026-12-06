@@ -12,7 +12,9 @@ Outbound HTTP delivery and retry handling are not implemented yet. A configured 
 
 Events are app-scoped. An endpoint is associated with one app and receives only that app's event records. Payloads do not contain credentials, access tokens, refresh tokens, challenge proofs, or raw login identifiers.
 
-## Event catalog
+## Supported event names
+
+The service keeps the supported event names in the TypeScript `DOMAIN_EVENT_TYPES` constant. Names are case-sensitive. Event publishing and webhook endpoint configuration reject names that are not in that constant before writing to PostgreSQL. Add new names in `src/modules/events/event-types.ts` when introducing a new event.
 
 | Event name | Emitted when | Payload fields |
 | --- | --- | --- |
@@ -28,7 +30,7 @@ Events are app-scoped. An endpoint is associated with one app and receives only 
 
 There are no app-access-granted or app-access-revoked events because an account belongs to exactly one app and membership grants are not stored.
 
-Each event record has an event ID, exact event name, schema version, app ID, aggregate type and ID, creation timestamp, and its listed payload. Subscriptions use exact case-sensitive event names; endpoint provisioning rejects unknown names.
+Each event record has an event ID, exact event name, schema version, app ID, aggregate type and ID, creation timestamp, and its listed payload. Subscriptions use exact case-sensitive event names; endpoint provisioning rejects unknown names in the command.
 
 ## Provision subscriptions
 

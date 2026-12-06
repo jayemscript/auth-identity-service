@@ -102,7 +102,7 @@ erDiagram
 | auth.sessions | Each row includes application_id and user_id. Composite foreign keys prevent a session from belonging to a different app than its user. |
 | challenges.otp_challenges | Stores OTP digests, attempt count, expiry, purpose, target, and optional session binding. A unique app/purpose/user key allows one current OTP for each operation. |
 | security.user_devices | Stores app-local device digests. Composite keys bind each device to its local user. |
-| events.domain_events and events.webhook_deliveries | Store app-scoped event payloads and delivery state with a unique endpoint/event pair. |
+| events.domain_events and events.webhook_deliveries | Store app-scoped event payloads and delivery state with a unique endpoint/event pair. Event names are checked against the service's TypeScript constant. |
 
 Opaque token proofs and action tokens are stored only in bounded process memory. OTP values and raw tokens are not stored in PostgreSQL, logs, audit records, or events. The issue response returns the proof to the authenticated app backend or Postman caller. The identity service does not send email or SMS, build links, or implement a message-delivery module.
 

@@ -269,7 +269,7 @@ Build:
 - [ ] Migrations: `events.domain_events`, `webhook_endpoints`, `webhook_deliveries`
 - [ ] Outbox writes in the same transaction as each change
 - [ ] Dispatcher with signed requests (HMAC), retries with backoff, dead state
-- [ ] Event catalog from the design doc implemented
+- [ ] Supported event names maintained in the TypeScript constant
 - [ ] Auto-disable failing endpoints
 
 Test:

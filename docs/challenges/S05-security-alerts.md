@@ -70,7 +70,7 @@ erDiagram
   DOMAIN_EVENT {
     uuid id PK
     uuid application_id FK
-    text event_type FK
+    text event_type
     text aggregate_id
     jsonb payload
   }
@@ -94,7 +94,7 @@ erDiagram
 
 ## Migration and constraints
 
-Add last_successful_login_at to identity.users and add both event types to the TypeScript catalog and events.event_catalog. Keep the existing composite app/user device reference and unique app/user/device digest. Keep one delivery per endpoint/event pair. Add a worker that claims pending outbox rows safely and records retry or terminal state. Do not add a policy table, grant table, scope table, or challenge proof storage for alerts.
+Add last_successful_login_at to identity.users and add both event types to the TypeScript `DOMAIN_EVENT_TYPES` constant in `src/modules/events/event-types.ts`. Keep the existing composite app/user device reference and unique app/user/device digest. Keep one delivery per endpoint/event pair. Add a worker that claims pending outbox rows safely and records retry or terminal state. Do not add a policy table, grant table, scope table, or challenge proof storage for alerts.
 
 ## Postman walkthrough
 

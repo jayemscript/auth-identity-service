@@ -19,7 +19,7 @@ make test-e2e-file FILE=test/e2e/auth-jwks.e2e-spec.ts
 make test-e2e-safety
 ```
 
-The full run executes independent API suites with up to three Jest workers. The security-controls suite covers IP and email-domain rules, app-scoped login lockouts, and lockout expiry. The events-outbox suite covers registration and session events, device recognition, pending webhook delivery creation, app isolation, and event-catalog enforcement. Serial mode helps isolate state-sensitive failures, a file run selects one suite, and the safety command tests the environment gate without contacting PostgreSQL or the API.
+The full run executes independent API suites with up to three Jest workers. The security-controls suite covers IP and email-domain rules, app-scoped login lockouts, and lockout expiry. The events-outbox suite covers registration and session events, device recognition, pending webhook delivery creation, and app isolation. Unit tests cover case-sensitive event-name validation before writes. Serial mode helps isolate state-sensitive failures, a file run selects one suite, and the safety command tests the environment gate without contacting PostgreSQL or the API.
 
 ## Adding coverage
 

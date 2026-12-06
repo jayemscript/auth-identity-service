@@ -55,4 +55,4 @@ Per-app email verification is described in [Registration](./01-registration.md).
 
 The service uses shared authentication defaults and retains separate per-app IP and email-domain rules. There are no application policy entries, per-credential scopes, or client endpoints for rule management, audit-log queries, or lockout administration.
 
-Identity changes publish app-scoped events and queue matching webhook delivery records. Webhook endpoints and subscriptions are provisioned by developers. Outbound webhook requests and event or delivery query endpoints are not exposed. See [Events and webhook subscriptions](./07-events-and-webhooks.md) for the event catalog and current delivery status.
+Identity changes publish app-scoped events and queue matching webhook delivery records. Webhook endpoints and subscriptions are provisioned by developers. Outbound webhook requests and event or delivery query endpoints are not exposed. See [Events and webhook subscriptions](./07-events-and-webhooks.md) for supported event names and current delivery status.
