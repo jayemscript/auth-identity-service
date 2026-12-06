@@ -16,14 +16,14 @@ describe('ApiKeyGuard without credential scopes', () => {
   const rateLimitService = { consume: jest.fn() } as unknown as RateLimitService;
   let guard: ApiKeyGuard;
 
-  function contextFor(headers: Record<string, string>, credentialOnly = false) {
+  function contextFor(headers: Record<string, string>, credentialOnly = false, path = '/v1/auth/login') {
     const handler = () => undefined;
     if (credentialOnly) Reflect.defineMetadata(APP_CREDENTIAL_ONLY, true, handler);
     const request = {
       method: 'POST',
-      path: '/v1/auth/login',
+      path,
       baseUrl: '',
-      route: { path: '/v1/auth/login' },
+      route: { path },
       ip: '192.0.2.10',
       socket: { remoteAddress: '192.0.2.10' },
       header: (name: string) => headers[name.toLowerCase()],
@@ -109,6 +109,25 @@ describe('ApiKeyGuard without credential scopes', () => {
     await expect(guard.canActivate(context)).rejects.toMatchObject({ status: 429 });
     expect(rateLimitService.consume).toHaveBeenCalledWith(expect.any(String), 30);
     expect(response.setHeader).toHaveBeenCalledWith('Retry-After', '23');
+  });
+
+  it('shares the password attempt bucket between password login and device verification', async () => {
+    const secret = 'app-secret';
+    dataSource.query = jest.fn().mockResolvedValue([{
+      secret_hash: createHash('sha256').update(secret).digest('hex'),
+      revoked_at: null,
+      app_id: 'merchant-id',
+    }]);
+    const headers = { 'x-api-key': `credential-id.${secret}`, 'x-app-id': 'merchant' };
+    const login = contextFor(headers, false, '/v1/auth/login');
+    await guard.canActivate(login.context);
+    const loginKey = (rateLimitService.consume as jest.Mock).mock.calls[0][0];
+
+    (rateLimitService.consume as jest.Mock).mockClear();
+    const device = contextFor(headers, false, '/v1/auth/device-verification');
+    await guard.canActivate(device.context);
+
+    expect(rateLimitService.consume).toHaveBeenCalledWith(loginKey, 30);
   });
 
   it('returns a clear forbidden error for the service key on credential-only operations', async () => {

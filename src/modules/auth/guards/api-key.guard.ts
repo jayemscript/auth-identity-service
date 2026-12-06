@@ -84,13 +84,15 @@ export class ApiKeyGuard implements CanActivate {
       );
 
     request['applicationCredential'] = { id: credentialId, appId: credential.app_id };
+    const devicePasswordLogin = request.method === 'POST' && request.path === '/v1/auth/device-verification';
     await this.enforceRouteLimit(
       request,
       context.switchToHttp().getResponse<Response>(),
       credential.app_id,
-      request.method === 'POST' && request.path === '/v1/auth/login'
+      request.method === 'POST' && (request.path === '/v1/auth/login' || devicePasswordLogin)
         ? LOGIN_ROUTE_LIMIT
         : DEFAULT_ROUTE_LIMIT,
+      devicePasswordLogin ? 'POST:/v1/auth/login' : undefined,
     );
     return true;
   }
@@ -100,9 +102,10 @@ export class ApiKeyGuard implements CanActivate {
     response: Response,
     appId: string,
     limit: number,
+    routeOverride?: string,
   ): Promise<void> {
     const result = await this.rateLimitService.consume(
-      routeLimitKey(request, appId),
+      routeLimitKey(request, appId, routeOverride),
       limit,
     );
     if (result.allowed) return;

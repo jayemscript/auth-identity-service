@@ -33,12 +33,14 @@ export class ChallengeStoreService {
     purpose: string;
     digest: string;
     sessionId?: string;
+    deviceBinding?: { deviceDigest: string | null };
     now: number;
   }): VerifiedChallenge | undefined {
     const entry = this.proofs.get(input.id);
     if (!entry || entry.expiresAt <= input.now || entry.appId !== input.appId ||
       entry.purpose !== input.purpose || entry.decoy ||
-      (entry.sessionId && entry.sessionId !== input.sessionId)) return undefined;
+      (entry.sessionId && entry.sessionId !== input.sessionId) ||
+      (input.deviceBinding && (entry.data.deviceDigest ?? null) !== input.deviceBinding.deviceDigest)) return undefined;
     if (!safeDigestEqual(entry.proofDigest, input.digest)) {
       entry.attempts += 1;
       if (entry.attempts >= entry.maxAttempts) this.removeProof(entry.id, entry);
@@ -72,12 +74,14 @@ export class ChallengeStoreService {
     purpose: string;
     digest: string;
     sessionId?: string;
+    deviceBinding?: { deviceDigest: string | null };
     now: number;
   }): ActionTokenClaim | undefined {
     const entry = this.actions.get(input.id);
     if (!entry || entry.claim.expiresAt <= input.now || entry.claim.appId !== input.appId ||
       entry.claim.purpose !== input.purpose || !safeDigestEqual(entry.digest, input.digest) ||
-      (entry.claim.sessionId && entry.claim.sessionId !== input.sessionId)) return undefined;
+      (entry.claim.sessionId && entry.claim.sessionId !== input.sessionId) ||
+      (input.deviceBinding && (entry.claim.data.deviceDigest ?? null) !== input.deviceBinding.deviceDigest)) return undefined;
     this.removeAction(input.id, entry);
     return { ...entry.claim, data: { ...entry.claim.data } };
   }
@@ -88,6 +92,19 @@ export class ChallengeStoreService {
     for (const id of this.actionIdsBySubject.get(key) ?? []) this.actions.delete(id);
     this.proofIdsBySubject.delete(key);
     this.actionIdsBySubject.delete(key);
+  }
+
+  findProofOperation(input: { id: string; appId: string; purpose: string }): ChallengeOperation | undefined {
+    const entry = this.proofs.get(input.id);
+    if (!entry || entry.appId !== input.appId || entry.purpose !== input.purpose) return undefined;
+    return operationFrom(entry);
+  }
+
+  findActionOperation(input: { id: string; appId: string; purpose: string }): ActionTokenClaim | undefined {
+    const entry = this.actions.get(input.id);
+    if (!entry || entry.claim.appId !== input.appId || entry.claim.purpose !== input.purpose)
+      return undefined;
+    return { ...entry.claim, data: { ...entry.claim.data } };
   }
 
   private prune(now: number): void {

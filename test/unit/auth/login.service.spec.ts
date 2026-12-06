@@ -9,6 +9,8 @@ jest.mock('../../../src/common/security/sign-access-token', () => ({
 }));
 import { verifyPasswordHash } from '../../../src/auth/password-hashing';
 import { LoginService } from '../../../src/modules/auth/services/login.service';
+import { PasswordCredentialService } from '../../../src/modules/auth/services/password-credential.service';
+import { SessionFinalizerService } from '../../../src/modules/auth/services/session-finalizer.service';
 
 describe('LoginService', () => {
   const jwt = { signAsync: jest.fn().mockResolvedValue('refresh-token') };
@@ -36,6 +38,7 @@ describe('LoginService', () => {
     id: 'user-a',
     credential_version: 2,
     name: 'Alex Rivera',
+    email: 'person@example.com',
     email_verified_at: new Date('2026-01-01T00:00:00.000Z'),
     password_hash: 'stored-hash',
   };
@@ -43,6 +46,7 @@ describe('LoginService', () => {
     id: 'user-a',
     credential_version: 2,
     name: 'Alex Rivera',
+    email: 'person@example.com',
     email_verified_at: new Date('2026-01-01T00:00:00.000Z'),
     status: 'active',
     is_banned: false,
@@ -66,7 +70,12 @@ describe('LoginService', () => {
       sql.includes('identity.users') ? [activeUser] :
       sql.includes('count(*)') ? [{ count: 0 }] : [],
     ));
-    service = new LoginService(
+    const passwordCredentials = new PasswordCredentialService(
+      dataSource as unknown as DataSource,
+      securityRules as never,
+      loginAttempts as never,
+    );
+    const sessionFinalizer = new SessionFinalizerService(
       jwt as never,
       dataSource as unknown as DataSource,
       securityRules as never,
@@ -75,6 +84,7 @@ describe('LoginService', () => {
       auditLog as never,
       publishEvent as never,
     );
+    service = new LoginService(passwordCredentials, sessionFinalizer);
   });
 
   it('authenticates against the selected app identity and issues a session', async () => {
@@ -138,6 +148,19 @@ describe('LoginService', () => {
       expect.stringContaining('INSERT INTO auth.sessions'),
       expect.anything(),
     );
+  });
+
+  it('rejects a password check captured before a concurrent credential reset', async () => {
+    tx.query.mockImplementation((sql: string) => Promise.resolve(
+      sql.includes('apps.applications') ? [{ id: 'app-a' }] :
+      sql.includes('identity.users') ? [{ ...activeUser, credential_version: 3 }] :
+      sql.includes('count(*)') ? [{ count: 0 }] : [],
+    ));
+
+    await expect(service.execute({
+      identifier: 'person@example.com', password: 'long-password', appId: 'merchant',
+    })).rejects.toMatchObject({ status: 401 });
+    expect(tx.query).not.toHaveBeenCalledWith(expect.stringContaining('INSERT INTO auth.sessions'), expect.anything());
   });
 
   it('keeps an active lock generic and does not check the password or extend the lock', async () => {

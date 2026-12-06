@@ -23,8 +23,9 @@ describe('challenge proof and action-token business functions', () => {
       store,
       cryptography,
       { query: jest.fn() } as never,
+      { deviceDigest: jest.fn() } as never,
     );
-    claim = new ActionTokenClaimService(store, cryptography);
+    claim = new ActionTokenClaimService(store, cryptography, { deviceDigest: jest.fn() } as never);
   });
 
   afterEach(() => jest.restoreAllMocks());
@@ -111,6 +112,60 @@ describe('challenge proof and action-token business functions', () => {
     })).resolves.toHaveProperty('actionToken');
   });
 
+  it('does not consume a passwordless proof when the request uses another device', async () => {
+    store.issueToken(tokenChallenge({
+      id: 'token_device_bound',
+      purpose: 'passwordless-login',
+      data: { deviceDigest: 'digest-for-original-device' },
+      expiresAt: now + 60_000,
+      proofDigest: cryptography.digest('mailbox-proof'),
+    }));
+    const devices = { deviceDigest: jest.fn().mockReturnValue('digest-for-other-device') };
+    const verifier = new ChallengeVerificationService(
+      { claim: jest.fn() } as never,
+      store,
+      cryptography,
+      { query: jest.fn() } as never,
+      devices as never,
+    );
+
+    await expect(verifier.execute({
+      appId: 'app-id', purpose: 'passwordless-login', challengeId: 'token_device_bound',
+      proof: 'mailbox-proof', deviceId: 'device_12345678901234567890', verifyDeviceBinding: true,
+    })).rejects.toBeInstanceOf(BadRequestException);
+
+    devices.deviceDigest.mockReturnValue('digest-for-original-device');
+    await expect(verifier.execute({
+      appId: 'app-id', purpose: 'passwordless-login', challengeId: 'token_device_bound',
+      proof: 'mailbox-proof', deviceId: 'device_12345678901234567890', verifyDeviceBinding: true,
+    })).resolves.toHaveProperty('actionToken');
+  });
+
+  it('keeps an action token unused after a passwordless completion supplies another device', () => {
+    store.saveAction({
+      id: 'token_device_action',
+      digest: cryptography.digest('device-action-token'),
+      operation: challengeOperation({
+        purpose: 'passwordless-login',
+        data: { deviceDigest: 'digest-for-original-device' },
+      }),
+      expiresAt: now + 60_000,
+    });
+    const devices = { deviceDigest: jest.fn().mockReturnValue('digest-for-other-device') };
+    const deviceClaim = new ActionTokenClaimService(store, cryptography, devices as never);
+
+    expect(() => deviceClaim.execute({
+      appId: 'app-id', purpose: 'passwordless-login', challengeId: 'token_device_action',
+      actionToken: 'device-action-token', deviceId: 'device_12345678901234567890', verifyDeviceBinding: true,
+    })).toThrow(BadRequestException);
+
+    devices.deviceDigest.mockReturnValue('digest-for-original-device');
+    expect(deviceClaim.execute({
+      appId: 'app-id', purpose: 'passwordless-login', challengeId: 'token_device_action',
+      actionToken: 'device-action-token', deviceId: 'device_12345678901234567890', verifyDeviceBinding: true,
+    })).toMatchObject({ purpose: 'passwordless-login' });
+  });
+
   it('exchanges a successfully claimed database OTP for a memory action token', async () => {
     const operation = challengeOperation();
     const claimOtp = jest.fn().mockResolvedValue({ operation, expiresAt: now + 180_000 });
@@ -119,6 +174,7 @@ describe('challenge proof and action-token business functions', () => {
       store,
       cryptography,
       { query: jest.fn() } as never,
+      { deviceDigest: jest.fn() } as never,
     );
     const verified = await otpVerifier.execute({
       appId: 'app-id', purpose: 'email-verification', challengeId: 'otp_persisted',
@@ -141,6 +197,7 @@ describe('challenge proof and action-token business functions', () => {
       store,
       cryptography,
       { query: jest.fn() } as never,
+      { deviceDigest: jest.fn() } as never,
     );
     await expect(rejectedOtp.execute({
       appId: 'app-id', purpose: 'email-verification', challengeId: 'otp_invalid', proof: '001234',
@@ -151,6 +208,7 @@ describe('challenge proof and action-token business functions', () => {
       store,
       cryptography,
       { query: jest.fn() } as never,
+      { deviceDigest: jest.fn() } as never,
     );
     await expect(unavailableOtp.execute({
       appId: 'app-id', purpose: 'email-verification', challengeId: 'otp_uncertain', proof: '001234',
@@ -176,6 +234,7 @@ describe('challenge proof and action-token business functions', () => {
       store,
       cryptography,
       dataSource as never,
+      { deviceDigest: jest.fn() } as never,
     );
 
     const result = await verify.execute({
@@ -208,6 +267,7 @@ describe('challenge proof and action-token business functions', () => {
       store,
       cryptography,
       { query: jest.fn().mockResolvedValue([]) } as never,
+      { deviceDigest: jest.fn() } as never,
     );
 
     await expect(verify.execute({

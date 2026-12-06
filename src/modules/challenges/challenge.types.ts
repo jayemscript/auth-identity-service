@@ -6,6 +6,8 @@ export const CHALLENGE_PURPOSES = [
   'account-deletion',
   'account-recovery',
   'account-unlock',
+  'passwordless-login',
+  'device-verification',
 ] as const;
 
 export type ChallengePurpose = (typeof CHALLENGE_PURPOSES)[number];

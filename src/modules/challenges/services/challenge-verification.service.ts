@@ -5,6 +5,7 @@ import type { ChallengeOperation, ChallengePurpose } from '../challenge.types';
 import { actionTokenExpiresAt } from '../challenge-rules';
 import { ChallengeCryptographyService } from './challenge-cryptography.service';
 import { ChallengeStoreService } from './challenge-store.service';
+import { UserDevicesService } from '../../security';
 
 const INVALID_PROOF = {
   code: 'CHALLENGE_INVALID',
@@ -18,6 +19,7 @@ export class ChallengeVerificationService {
     private readonly store: ChallengeStoreService,
     private readonly cryptography: ChallengeCryptographyService,
     private readonly dataSource: DataSource,
+    private readonly devices: UserDevicesService,
   ) {}
 
   async execute(input: {
@@ -26,6 +28,8 @@ export class ChallengeVerificationService {
     challengeId: string;
     proof: string;
     sessionId?: string;
+    deviceId?: string;
+    verifyDeviceBinding?: boolean;
   }): Promise<{ actionToken: string; expiresAt: string; lockedUntil?: string }> {
     try {
       return await this.verify(input);
@@ -43,16 +47,22 @@ export class ChallengeVerificationService {
     challengeId: string;
     proof: string;
     sessionId?: string;
+    deviceId?: string;
+    verifyDeviceBinding?: boolean;
   }): Promise<{ actionToken: string; expiresAt: string; lockedUntil?: string }> {
     const now = Date.now();
     const proofDigest = this.cryptography.digest(input.proof);
+    const deviceBinding = input.verifyDeviceBinding
+      ? await this.resolveDeviceBinding(input)
+      : undefined;
     const verified = input.challengeId.startsWith('otp_')
       ? await this.otpChallenges.claim({
         challengeId: input.challengeId,
         appId: input.appId,
         purpose: input.purpose,
         proofDigest,
-          sessionId: input.sessionId,
+        sessionId: input.sessionId,
+        deviceBinding,
         now: new Date(now),
       })
       : input.challengeId.startsWith('token_')
@@ -62,6 +72,7 @@ export class ChallengeVerificationService {
           purpose: input.purpose,
           digest: proofDigest,
           sessionId: input.sessionId,
+          deviceBinding,
           now,
         })
         : undefined;
@@ -90,6 +101,33 @@ export class ChallengeVerificationService {
       expiresAt: new Date(expiresAt).toISOString(),
       ...(lockedUntil ? { lockedUntil } : {}),
     };
+  }
+
+  private async resolveDeviceBinding(input: {
+    appId: string;
+    purpose: ChallengePurpose;
+    challengeId: string;
+    deviceId?: string;
+  }): Promise<{ deviceDigest: string | null } | undefined> {
+    const operation = input.challengeId.startsWith('otp_')
+      ? await this.otpChallenges.findOperation(input)
+      : this.store.findProofOperation({ id: input.challengeId, appId: input.appId, purpose: input.purpose });
+    if (!operation) return undefined;
+    let deviceDigest: string | null = null;
+    if (input.deviceId) {
+      if (!operation.userId) return { deviceDigest: '' };
+      try {
+        deviceDigest = this.devices.deviceDigest({
+          applicationId: input.appId,
+          userId: operation.userId,
+          deviceId: input.deviceId,
+        });
+      } catch (error) {
+        if (error instanceof RangeError) throw new BadRequestException('The deviceId is invalid.');
+        throw error;
+      }
+    }
+    return { deviceDigest };
   }
 
   private async requireOriginalActiveLock(

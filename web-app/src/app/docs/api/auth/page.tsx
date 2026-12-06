@@ -25,6 +25,7 @@ export default function AuthApiPage() {
         <Callout title="Typical sign-in flow">
           <p>Register or seed an account in this app, verify its email, call login, and save the returned access token, refresh token, and session ID. Each account belongs to one app. Send the access token as a Bearer token to list or revoke sessions. When access expires, send the refresh token to refresh and replace both tokens with the returned pair.</p>
           <p className="mt-2">Sessions use shared defaults: access tokens last 15 minutes, idle sessions expire after 7 days without refresh, and sessions have a 30-day hard limit. A fourth active login removes the session that was refreshed least recently. IP binding is off and refresh-token reuse detection is on.</p>
+          <p className="mt-2">Apps may also offer <Link className="underline decoration-primary/50 underline-offset-4 hover:text-foreground" href="/docs/api/challenges/passwordless-login">passwordless sign-in</Link> or use <Link className="underline decoration-primary/50 underline-offset-4 hover:text-foreground" href="/docs/api/challenges/device-verification">new-device verification</Link> for password sign-in.</p>
           <p className="mt-2"><Link className="underline decoration-primary/50 underline-offset-4 hover:text-foreground" href="/docs/api/auth/sessions">Continue to Auth sessions →</Link></p>
         </Callout>
 

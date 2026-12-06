@@ -19,6 +19,7 @@ import { ChallengeThrottledException } from '../challenge-throttled.exception';
 import { ChallengeOtpRepository } from '../repositories/challenge-otp.repository';
 import { ChallengeCryptographyService } from './challenge-cryptography.service';
 import { ChallengeStoreService } from './challenge-store.service';
+import { UserDevicesService } from '../../security';
 
 export interface ChallengeSession {
   userId: string;
@@ -35,6 +36,8 @@ export interface IssueChallengeInput {
     email?: string;
     newEmail?: string;
     newUsername?: string;
+    deviceId?: string;
+    credentialVersion?: string;
     method?: ChallengeMethod;
   };
   session?: ChallengeSession;
@@ -48,6 +51,7 @@ export class ChallengeIssueService {
     private readonly cryptography: ChallengeCryptographyService,
     private readonly store: ChallengeStoreService,
     private readonly rateLimits: RateLimitService,
+    private readonly devices: UserDevicesService,
   ) {}
 
   async execute(input: IssueChallengeInput): Promise<IssuedChallenge> {
@@ -67,11 +71,21 @@ export class ChallengeIssueService {
       throw new BadRequestException(`The ${input.purpose} purpose does not support the ${method} method.`);
 
     const operation = await this.resolveOperation(input);
-    const rateKey = this.cryptography.digest(
-      `${input.appId}:${input.purpose}:${operation.userId ?? operation.recipientEmail.toLowerCase()}`,
-    );
+    const rateSubject = input.purpose === 'passwordless-login'
+      ? operation.recipientEmail.trim().toLowerCase()
+      : operation.userId ?? operation.recipientEmail.toLowerCase();
+    const rateKey = this.cryptography.digest(`${input.appId}:${input.purpose}:${rateSubject}`);
     const limit = await this.rateLimits.consume(`challenge-issue:${rateKey}`, 5);
     if (!limit.allowed) throw new ChallengeThrottledException(limit.retryAfterSeconds);
+    if (typeof operation.data.deletedAt === 'string') {
+      throw new ForbiddenException({
+        code: 'ACCOUNT_DELETED',
+        message: `This account was deleted at ${operation.data.deletedAt}.`,
+        details: { deletedAt: operation.data.deletedAt },
+      });
+    }
+    if (operation.data.emailUnverified === true)
+      throw new ForbiddenException('Verify your email address before requesting passwordless sign-in.');
 
     const now = Date.now();
     const expiresAt = now + definition.expirySeconds[method] * 1_000;
@@ -130,7 +144,89 @@ export class ChallengeIssueService {
     let data: Record<string, unknown> = {};
     let decoy = false;
 
-    if (input.purpose === 'email-verification') {
+    if (input.purpose === 'passwordless-login') {
+      const email = this.requiredEmail(body.email);
+      const [row] = await this.dataSource.query(
+        `SELECT u.id AS user_id, u.email::text AS email, u.credential_version,
+                u.email_verified_at
+         FROM identity.users u
+         JOIN identity.user_configs config ON config.user_id = u.id
+           AND config.status = 'active'
+           AND (NOT config.is_banned OR config.ban_expires_at <= now())
+         WHERE lower(u.email::text) = $1 AND u.application_id = $2
+           AND u.deleted_at IS NULL
+           AND NOT EXISTS (
+             SELECT 1 FROM security.account_lockouts lockout
+             WHERE lockout.application_id = u.application_id AND lockout.user_id = u.id
+               AND lockout.unlocked_at IS NULL AND lockout.deleted_at IS NULL
+               AND lockout.locked_until > clock_timestamp()
+           )`,
+        [email, input.appId],
+      );
+      if (!row) {
+        const [deletedUser] = await this.dataSource.query(
+          `SELECT u.id AS user_id, u.email::text AS email, u.deleted_at
+           FROM identity.users u
+           WHERE lower(u.email::text) = $1 AND u.application_id = $2
+             AND u.deleted_at IS NOT NULL
+           ORDER BY u.deleted_at DESC
+           LIMIT 1`,
+          [email, input.appId],
+        );
+        if (!deletedUser) decoy = true;
+        else {
+          userId = String(deletedUser.user_id);
+          recipientEmail = String(deletedUser.email).trim().toLowerCase();
+          target = userId;
+          data = { deletedAt: new Date(deletedUser.deleted_at).toISOString() };
+        }
+      }
+      else if (!row.email_verified_at) {
+        userId = String(row.user_id);
+        recipientEmail = String(row.email).trim().toLowerCase();
+        target = userId;
+        data = { emailUnverified: true };
+      }
+      else {
+        userId = String(row.user_id);
+        recipientEmail = String(row.email).trim().toLowerCase();
+        credentialVersion = String(row.credential_version);
+        target = userId;
+        data = { deviceDigest: this.deviceDigest(input.appId, userId, body.deviceId) };
+      }
+      if (decoy) { recipientEmail = email; target = email; }
+    } else if (input.purpose === 'device-verification') {
+      if (!body.userId || !body.deviceId || !body.credentialVersion)
+        throw new BadRequestException('A userId, deviceId, and credentialVersion are required.');
+      const deviceDigest = this.deviceDigest(input.appId, body.userId, body.deviceId);
+      const [row] = await this.dataSource.query(
+        `SELECT u.id AS user_id, u.email::text AS email, u.credential_version
+         FROM identity.users u
+         JOIN identity.user_configs config ON config.user_id = u.id
+           AND config.status = 'active'
+           AND (NOT config.is_banned OR config.ban_expires_at <= now())
+         WHERE u.id = $1 AND u.application_id = $2
+           AND u.deleted_at IS NULL AND u.email_verified_at IS NOT NULL
+           AND u.credential_version = $3::bigint
+           AND EXISTS (
+             SELECT 1 FROM identity.accounts credential
+             WHERE credential.user_id = u.id AND credential.provider_id = 'credential'
+           )
+           AND NOT EXISTS (
+             SELECT 1 FROM security.account_lockouts lockout
+             WHERE lockout.application_id = u.application_id AND lockout.user_id = u.id
+               AND lockout.unlocked_at IS NULL AND lockout.deleted_at IS NULL
+               AND lockout.locked_until > clock_timestamp()
+           )`,
+        [body.userId, input.appId, body.credentialVersion],
+      );
+      if (!row) throw new ConflictException('The account changed or became unavailable. Sign in again.');
+      userId = String(row.user_id);
+      recipientEmail = String(row.email).trim().toLowerCase();
+      credentialVersion = String(row.credential_version);
+      target = deviceDigest;
+      data = { deviceDigest };
+    } else if (input.purpose === 'email-verification') {
       if (!body.userId) throw new BadRequestException('A userId is required.');
       const [row] = await this.dataSource.query(
         `SELECT u.id AS user_id, u.email::text AS email, u.credential_version,
@@ -332,5 +428,15 @@ export class ChallengeIssueService {
     if (!username || !/^[a-z0-9][a-z0-9_.-]{2,31}$/.test(username))
       throw new BadRequestException('A valid username is required.');
     return username;
+  }
+
+  private deviceDigest(applicationId: string, userId: string, deviceId?: string): string | null {
+    if (deviceId === undefined) return null;
+    try {
+      return this.devices.deviceDigest({ applicationId, userId, deviceId });
+    } catch (error) {
+      if (error instanceof RangeError) throw new BadRequestException('The deviceId is invalid.');
+      throw error;
+    }
   }
 }

@@ -12,6 +12,7 @@ export default function AccountUnlockChallengePage() {
     <ChallengePurposeDoc
       slug="account-unlock"
       previous={{ title: "Account recovery", href: "/docs/api/challenges/account-recovery" }}
+      next={{ title: "Passwordless sign-in", href: "/docs/api/challenges/passwordless-login" }}
     />
   );
 }

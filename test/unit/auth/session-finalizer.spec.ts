@@ -1,0 +1,114 @@
+import { UnauthorizedException } from '@nestjs/common';
+jest.mock('../../../src/common/security/sign-access-token', () => ({
+  signAccessToken: jest.fn().mockResolvedValue('access-token'),
+}));
+import { SessionFinalizerService } from '../../../src/modules/auth/services/session-finalizer.service';
+
+describe('SessionFinalizerService', () => {
+  const tx = { query: jest.fn() };
+  const dataSource = {
+    transaction: jest.fn((callback: (manager: typeof tx) => unknown) => callback(tx)),
+  };
+  const jwt = { signAsync: jest.fn().mockResolvedValue('refresh-token') };
+  const securityRules = { checkIp: jest.fn() };
+  const loginAttempts = {
+    lockSubject: jest.fn(), isLocked: jest.fn().mockResolvedValue(false),
+    recordSuccess: jest.fn(),
+  };
+  const devices = {
+    isVerified: jest.fn().mockResolvedValue(false),
+    recognize: jest.fn().mockResolvedValue({ deviceId: 'device-row', isNew: false }),
+    markVerified: jest.fn(),
+  };
+  const audit = { execute: jest.fn() };
+  const publish = { execute: jest.fn() };
+  let service: SessionFinalizerService;
+
+  const user = {
+    id: 'user-a', name: 'Alex', email: 'alex@example.test', credential_version: '3',
+    email_verified_at: new Date(), status: 'active', is_banned: false, ban_expires_at: null,
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    process.env.LOGIN_SUBJECT_HMAC_SECRET = 'unit-test-login-secret';
+    process.env.JWT_SECRET = 'unit-test-jwt-secret';
+    loginAttempts.isLocked.mockResolvedValue(false);
+    devices.isVerified.mockResolvedValue(false);
+    devices.recognize.mockResolvedValue({ deviceId: 'device-row', isNew: false });
+    tx.query.mockImplementation((sql: string) => Promise.resolve(
+      sql.includes('apps.applications') ? [{ id: 'app-a' }] :
+      sql.includes('identity.users') ? [user] :
+      sql.includes('count(*)') ? [{ count: 0 }] : [],
+    ));
+    service = new SessionFinalizerService(
+      jwt as never, dataSource as never, securityRules as never,
+      loginAttempts as never, devices as never, audit as never, publish as never,
+    );
+  });
+
+  it('does not create a session, record password success, or trust an observed device before proof', async () => {
+    const result = await service.execute({
+      appId: 'app-a', appSlug: 'merchant', userId: 'user-a', credentialVersion: '3',
+      expectedEmail: 'alex@example.test', identifierHash: 'a'.repeat(64),
+      deviceId: 'device_12345678901234567890', requireVerifiedDevice: true,
+      recordPasswordSuccess: true,
+    });
+
+    expect(result).toBeUndefined();
+    expect(tx.query).not.toHaveBeenCalledWith(expect.stringContaining('INSERT INTO auth.sessions'), expect.anything());
+    expect(loginAttempts.recordSuccess).not.toHaveBeenCalled();
+    expect(devices.recognize).not.toHaveBeenCalled();
+    expect(devices.markVerified).not.toHaveBeenCalled();
+  });
+
+  it('rejects a passwordless completion after the credential version changes', async () => {
+    await expect(service.execute({
+      appId: 'app-a', appSlug: 'merchant', userId: 'user-a', credentialVersion: '2',
+      expectedEmail: 'alex@example.test',
+    })).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(tx.query).not.toHaveBeenCalledWith(expect.stringContaining('INSERT INTO auth.sessions'), expect.anything());
+  });
+
+  it('marks a device verified in the same transaction that creates the session', async () => {
+    const result = await service.execute({
+      appId: 'app-a', appSlug: 'merchant', userId: 'user-a', credentialVersion: '3',
+      expectedEmail: 'alex@example.test', deviceId: 'device_12345678901234567890',
+      recordPasswordSuccess: true, markDeviceVerified: true,
+    });
+
+    expect(result).toMatchObject({ sessionId: expect.any(String), accessToken: 'access-token', refreshToken: 'refresh-token' });
+    expect(devices.recognize).toHaveBeenCalled();
+    expect(devices.markVerified).toHaveBeenCalledWith(tx, expect.objectContaining({
+      applicationId: 'app-a', userId: 'user-a', credentialVersion: '3',
+    }));
+    expect(tx.query).toHaveBeenCalledWith(expect.stringContaining('INSERT INTO auth.sessions'), expect.anything());
+    expect(loginAttempts.recordSuccess).toHaveBeenCalled();
+  });
+
+  it('reuses a current device verification and keeps the existing three-session eviction rule', async () => {
+    devices.isVerified.mockResolvedValue(true);
+    tx.query.mockImplementation((sql: string) => Promise.resolve(
+      sql.includes('apps.applications') ? [{ id: 'app-a' }] :
+      sql.includes('identity.users') ? [user] :
+      sql.includes('count(*)') ? [{ count: 3 }] :
+      sql.includes('SELECT id FROM auth.sessions') ? [{ id: 'old-session' }] : [],
+    ));
+
+    const result = await service.execute({
+      appId: 'app-a', appSlug: 'merchant', userId: 'user-a', credentialVersion: '3',
+      expectedEmail: 'alex@example.test', deviceId: 'device_12345678901234567890',
+      recordPasswordSuccess: true, requireVerifiedDevice: true,
+    });
+
+    expect(result).toMatchObject({ sessionId: expect.any(String) });
+    expect(devices.isVerified).toHaveBeenCalled();
+    expect(devices.markVerified).not.toHaveBeenCalled();
+    expect(tx.query).toHaveBeenCalledWith(expect.stringContaining('UPDATE auth.sessions SET revoked_at'), [
+      'old-session', 'app-a',
+    ]);
+    expect(publish.execute).toHaveBeenCalledWith(tx, expect.objectContaining({
+      eventType: 'session.revoked', aggregateId: 'old-session',
+    }));
+  });
+});

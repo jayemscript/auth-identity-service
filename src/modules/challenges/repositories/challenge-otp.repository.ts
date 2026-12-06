@@ -63,6 +63,7 @@ export class ChallengeOtpRepository {
     purpose: ChallengePurpose;
     proofDigest: string;
     sessionId?: string;
+    deviceBinding?: { deviceDigest: string | null };
     now: Date;
   }): Promise<VerifiedChallenge | undefined> {
     return this.dataSource.transaction(async (manager) => {
@@ -79,6 +80,9 @@ export class ChallengeOtpRepository {
       if (!row || row.consumed_at || new Date(row.expires_at).getTime() <= input.now.getTime() ||
         Number(row.attempt_count) >= Number(row.max_attempts) ||
         (row.session_id && row.session_id !== input.sessionId)) return undefined;
+      const operationData = (row.operation_data ?? {}) as Record<string, unknown>;
+      if (input.deviceBinding && (operationData.deviceDigest ?? null) !== input.deviceBinding.deviceDigest)
+        return undefined;
 
       if (!safeDigestEqual(String(row.proof_digest), input.proofDigest)) {
         await manager.query(
@@ -105,11 +109,38 @@ export class ChallengeOtpRepository {
         credentialVersion: row.credential_version === null ? null : String(row.credential_version),
         sessionId: row.session_id,
         target: row.target,
-        data: (row.operation_data ?? {}) as Record<string, unknown>,
+        data: operationData,
         decoy: false,
       };
       return { operation, expiresAt: new Date(row.expires_at).getTime() };
     });
+  }
+
+  async findOperation(input: {
+    challengeId: string;
+    appId: string;
+    purpose: ChallengePurpose;
+  }): Promise<ChallengeOperation | undefined> {
+    const [row] = await this.dataSource.query(
+      `SELECT application_id, purpose, user_id, recipient_email,
+              credential_version, session_id, target, operation_data
+       FROM challenges.otp_challenges
+       WHERE challenge_id = $1 AND application_id = $2 AND purpose = $3
+       LIMIT 1`,
+      [input.challengeId, input.appId, input.purpose],
+    );
+    if (!row) return undefined;
+    return {
+      purpose: row.purpose as ChallengePurpose,
+      appId: row.application_id,
+      userId: row.user_id,
+      recipientEmail: row.recipient_email,
+      credentialVersion: row.credential_version === null ? null : String(row.credential_version),
+      sessionId: row.session_id,
+      target: row.target,
+      data: (row.operation_data ?? {}) as Record<string, unknown>,
+      decoy: false,
+    };
   }
 }
 

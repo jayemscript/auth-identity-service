@@ -12,6 +12,8 @@ import { SessionsController } from './controllers/sessions.controller';
 import { JwksController } from './controllers/jwks.controller';
 import { SecurityModule } from '../security';
 import { EventsModule } from '../events/events.module';
+import { PasswordCredentialService } from './services/password-credential.service';
+import { SessionFinalizerService } from './services/session-finalizer.service';
 
 @Module({
   imports: [JwtModule.register({}), SecurityModule, EventsModule],
@@ -19,12 +21,14 @@ import { EventsModule } from '../events/events.module';
   providers: [
     ApiKeyGuard,
     LoginService,
+    PasswordCredentialService,
+    SessionFinalizerService,
     VerifyTokenService,
     RefreshSessionService,
     ListSessionsService,
     RevokeSessionsService,
     UserSessionGuard,
   ],
-  exports: [JwtModule],
+  exports: [JwtModule, PasswordCredentialService, SessionFinalizerService],
 })
 export class AuthModule {}

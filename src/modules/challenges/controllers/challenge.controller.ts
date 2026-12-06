@@ -15,7 +15,7 @@ import { OptionalUserSessionGuard } from '../guards/optional-user-session.guard'
 import { RequireAppCredentialOnly } from '../../../common/security/app-credential-only.decorator';
 import { successResponse } from '../../../common';
 import type { ChallengePurpose } from '../challenge.types';
-import { isChallengePurpose } from '../challenge-purpose.registry';
+import { isAuthChallengePurpose, isChallengePurpose } from '../challenge-purpose.registry';
 import { IssueChallengeDto } from '../dtos/issue-challenge.dto';
 import { VerifyChallengeDto } from '../dtos/verify-challenge.dto';
 import { ChallengeIssueService } from '../services/challenge-issue.service';
@@ -95,6 +95,8 @@ export class ChallengeController {
   private requirePurpose(value: string): ChallengePurpose {
     if (!isChallengePurpose(value))
       throw new BadRequestException('The challenge purpose is invalid.');
+    if (isAuthChallengePurpose(value))
+      throw new BadRequestException('Use the dedicated authentication challenge endpoint for this purpose.');
     return value as ChallengePurpose;
   }
 }

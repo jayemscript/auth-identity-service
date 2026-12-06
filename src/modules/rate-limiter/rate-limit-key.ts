@@ -23,9 +23,9 @@ export function serviceIpLimitKey(request: Request): string {
   return `service:ip:${digest(resolvedClientIp(request))}`;
 }
 
-export function routeLimitKey(request: Request, appId?: string): string {
+export function routeLimitKey(request: Request, appId?: string, routeOverride?: string): string {
   const ip = digest(resolvedClientIp(request));
-  const route = digest(requestRouteIdentity(request));
+  const route = digest(routeOverride ?? requestRouteIdentity(request));
   return appId
     ? `app:${appId}:ip:${ip}:route:${route}`
     : `ip:${ip}:route:${route}`;

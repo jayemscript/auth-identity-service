@@ -6,9 +6,10 @@ import {
   HttpStatus,
   Post,
   Req,
+  Res,
   UseGuards,
 } from '@nestjs/common';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import { ApiKeyGuard } from '../guards/api-key.guard';
 import { LoginService } from '../services/login.service';
 import { VerifyTokenService } from '../services/verify-token.service';
@@ -33,7 +34,12 @@ export class AuthController {
   ) {}
 
   @Post('login')
-  async execute(@Body() body: LoginRequestDto, @Req() request: Request) {
+  async execute(
+    @Body() body: LoginRequestDto,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    response.setHeader('Cache-Control', 'no-store');
     const appId = request.header('x-app-id');
     if (!appId)
       throw new BadRequestException(
@@ -65,7 +71,12 @@ export class AuthController {
   }
 
   @Post('refresh')
-  async refresh(@Body() body: RefreshTokenRequestDto, @Req() request: Request) {
+  async refresh(
+    @Body() body: RefreshTokenRequestDto,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    response.setHeader('Cache-Control', 'no-store');
     const appSlug = request.header('x-app-id');
     if (!appSlug)
       throw new BadRequestException(

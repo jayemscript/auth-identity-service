@@ -26,6 +26,9 @@ import { EmailVerificationApplyService } from './services/email-verification-app
 import { PasswordResetApplyService } from './services/password-reset-apply.service';
 import { UsernameChangeApplyService } from './services/username-change-apply.service';
 import { ChallengeOtpRepository } from './repositories/challenge-otp.repository';
+import { PasswordlessAuthController } from '../auth/controllers/passwordless-auth.controller';
+import { DeviceVerificationController } from '../auth/controllers/device-verification.controller';
+import { ChallengePurposeLockService } from './services/challenge-purpose-lock.service';
 
 @Module({
   imports: [AuthModule, SecurityModule, EventsModule, RateLimiterModule],
@@ -37,6 +40,8 @@ import { ChallengeOtpRepository } from './repositories/challenge-otp.repository'
     AccountDeletionController,
     AccountRecoveryController,
     AccountUnlockController,
+    PasswordlessAuthController,
+    DeviceVerificationController,
   ],
   providers: [
     ApiKeyGuard,
@@ -45,6 +50,7 @@ import { ChallengeOtpRepository } from './repositories/challenge-otp.repository'
     ChallengeCryptographyService,
     ChallengeStoreService,
     ChallengeOtpRepository,
+    ChallengePurposeLockService,
     ChallengeIssueService,
     ChallengeVerificationService,
     ActionTokenClaimService,
