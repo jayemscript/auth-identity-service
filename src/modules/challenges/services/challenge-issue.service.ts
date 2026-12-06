@@ -225,6 +225,43 @@ export class ChallengeIssueService {
       userId = row.user_id;
       credentialVersion = String(row.credential_version); sessionId = session.sessionId;
       recipientEmail = String(row.email).toLowerCase(); target = 'delete-account';
+    } else if (input.purpose === 'account-unlock') {
+      const email = this.requiredEmail(body.email);
+      const [row] = await this.dataSource.query(
+        `SELECT u.id AS user_id, u.email::text AS email, u.credential_version,
+                lockout.id AS lockout_id, lockout.locked_until
+         FROM identity.users u
+         JOIN identity.user_configs config ON config.user_id = u.id
+           AND config.status = 'active'
+           AND (NOT config.is_banned OR config.ban_expires_at <= now())
+         JOIN LATERAL (
+           SELECT id, locked_until
+           FROM security.account_lockouts
+           WHERE application_id = u.application_id AND user_id = u.id
+             AND unlocked_at IS NULL AND deleted_at IS NULL AND locked_until > clock_timestamp()
+           ORDER BY created_at DESC, id DESC
+           LIMIT 1
+         ) lockout ON true
+         WHERE lower(u.email::text) = $1 AND u.application_id = $2
+           AND u.deleted_at IS NULL AND u.email_verified_at IS NOT NULL
+           AND EXISTS (
+             SELECT 1 FROM identity.accounts credential
+             WHERE credential.user_id = u.id AND credential.provider_id = 'credential'
+           )`,
+        [email, input.appId],
+      );
+      if (!row) decoy = true;
+      else {
+        userId = row.user_id;
+        recipientEmail = String(row.email).toLowerCase();
+        credentialVersion = String(row.credential_version);
+        target = String(row.lockout_id);
+        data = {
+          lockoutId: String(row.lockout_id),
+          lockedUntil: new Date(row.locked_until).toISOString(),
+        };
+      }
+      if (decoy) { recipientEmail = email; target = email; }
     } else {
       const email = this.requiredEmail(body.email);
       const [row] = await this.dataSource.query(

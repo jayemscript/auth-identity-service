@@ -1,4 +1,4 @@
-import { BadRequestException, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ServiceUnavailableException } from '@nestjs/common';
 import { ChallengeStoreService } from '../../../src/modules/challenges/services/challenge-store.service';
 import { ChallengeCryptographyService } from '../../../src/modules/challenges/services/challenge-cryptography.service';
 import { ChallengeVerificationService } from '../../../src/modules/challenges/services/challenge-verification.service';
@@ -22,6 +22,7 @@ describe('challenge proof and action-token business functions', () => {
       { claim: jest.fn() } as never,
       store,
       cryptography,
+      { query: jest.fn() } as never,
     );
     claim = new ActionTokenClaimService(store, cryptography);
   });
@@ -117,6 +118,7 @@ describe('challenge proof and action-token business functions', () => {
       { claim: claimOtp } as never,
       store,
       cryptography,
+      { query: jest.fn() } as never,
     );
     const verified = await otpVerifier.execute({
       appId: 'app-id', purpose: 'email-verification', challengeId: 'otp_persisted',
@@ -138,6 +140,7 @@ describe('challenge proof and action-token business functions', () => {
       { claim: jest.fn().mockResolvedValue(undefined) } as never,
       store,
       cryptography,
+      { query: jest.fn() } as never,
     );
     await expect(rejectedOtp.execute({
       appId: 'app-id', purpose: 'email-verification', challengeId: 'otp_invalid', proof: '001234',
@@ -147,9 +150,77 @@ describe('challenge proof and action-token business functions', () => {
       { claim: jest.fn().mockRejectedValue(new Error('database unavailable')) } as never,
       store,
       cryptography,
+      { query: jest.fn() } as never,
     );
     await expect(unavailableOtp.execute({
       appId: 'app-id', purpose: 'email-verification', challengeId: 'otp_uncertain', proof: '001234',
     })).rejects.toBeInstanceOf(ServiceUnavailableException);
+  });
+
+  it('returns the original lock expiry only after a current account-unlock proof', async () => {
+    const lockedUntil = new Date(now + 240_000).toISOString();
+    store.issueToken(tokenChallenge({
+      id: 'token_unlock',
+      purpose: 'account-unlock',
+      target: 'lockout-1',
+      data: { lockoutId: 'lockout-1', lockedUntil },
+      credentialVersion: '2',
+      expiresAt: now + 300_000,
+      proofDigest: cryptography.digest('unlock-proof'),
+    }));
+    const dataSource = {
+      query: jest.fn().mockResolvedValue([{ locked_until: new Date(lockedUntil) }]),
+    };
+    verify = new ChallengeVerificationService(
+      { claim: jest.fn() } as never,
+      store,
+      cryptography,
+      dataSource as never,
+    );
+
+    const result = await verify.execute({
+      appId: 'app-id',
+      purpose: 'account-unlock',
+      challengeId: 'token_unlock',
+      proof: 'unlock-proof',
+    });
+
+    expect(result.lockedUntil).toBe(lockedUntil);
+    expect(dataSource.query).toHaveBeenCalledWith(
+      expect.stringContaining('date_trunc(\'milliseconds\', lockout.locked_until) = $6::timestamptz'),
+      ['lockout-1', 'app-id', 'user-1', '2', 'user@example.test', lockedUntil],
+    );
+  });
+
+  it('rejects and consumes a valid proof when its original lock is stale', async () => {
+    const lockedUntil = new Date(now + 240_000).toISOString();
+    store.issueToken(tokenChallenge({
+      id: 'token_stale_unlock',
+      purpose: 'account-unlock',
+      target: 'lockout-1',
+      data: { lockoutId: 'lockout-1', lockedUntil },
+      credentialVersion: '2',
+      expiresAt: now + 300_000,
+      proofDigest: cryptography.digest('stale-unlock-proof'),
+    }));
+    verify = new ChallengeVerificationService(
+      { claim: jest.fn() } as never,
+      store,
+      cryptography,
+      { query: jest.fn().mockResolvedValue([]) } as never,
+    );
+
+    await expect(verify.execute({
+      appId: 'app-id',
+      purpose: 'account-unlock',
+      challengeId: 'token_stale_unlock',
+      proof: 'stale-unlock-proof',
+    })).rejects.toBeInstanceOf(ConflictException);
+    await expect(verify.execute({
+      appId: 'app-id',
+      purpose: 'account-unlock',
+      challengeId: 'token_stale_unlock',
+      proof: 'stale-unlock-proof',
+    })).rejects.toBeInstanceOf(BadRequestException);
   });
 });

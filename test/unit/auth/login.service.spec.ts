@@ -22,6 +22,7 @@ describe('LoginService', () => {
   };
   const securityRules = { checkIp: jest.fn() };
   const loginAttempts = {
+    lockSubject: jest.fn(),
     isLocked: jest.fn().mockResolvedValue(false),
     recordFailure: jest.fn(),
     recordSuccess: jest.fn(),
@@ -54,6 +55,7 @@ describe('LoginService', () => {
     process.env.LOGIN_SUBJECT_HMAC_SECRET = 'unit-test-login-secret';
     (verifyPasswordHash as jest.Mock).mockResolvedValue(true);
     jwt.signAsync.mockResolvedValue('refresh-token');
+    loginAttempts.lockSubject.mockResolvedValue(undefined);
     loginAttempts.isLocked.mockResolvedValue(false);
     dataSource.query.mockImplementation((sql: string) => Promise.resolve(
       sql.includes('apps.applications') ? [{ id: 'app-a' }] :
@@ -136,5 +138,71 @@ describe('LoginService', () => {
       expect.stringContaining('INSERT INTO auth.sessions'),
       expect.anything(),
     );
+  });
+
+  it('keeps an active lock generic and does not check the password or extend the lock', async () => {
+    loginAttempts.isLocked.mockResolvedValueOnce(true);
+
+    await expect(service.execute({
+      identifier: 'person@example.com',
+      password: 'long-password',
+      appId: 'merchant',
+    })).rejects.toMatchObject({
+      status: 401,
+      response: { message: 'The email, username, or password is incorrect.' },
+    });
+
+    expect(verifyPasswordHash).not.toHaveBeenCalled();
+    expect(loginAttempts.recordFailure).not.toHaveBeenCalled();
+    expect(tx.query).not.toHaveBeenCalledWith(
+      expect.stringContaining('INSERT INTO auth.sessions'),
+      expect.anything(),
+    );
+  });
+
+  it('serializes concurrent failures so only ten checks pass before the account locks', async () => {
+    let held = false;
+    let blocked = false;
+    const waiters: Array<() => void> = [];
+    let failures = 0;
+    const acquire = async () => {
+      if (!held) {
+        held = true;
+        return;
+      }
+      await new Promise<void>((resolve) => waiters.push(resolve));
+    };
+    const release = () => {
+      const next = waiters.shift();
+      if (next) next();
+      else held = false;
+    };
+
+    dataSource.transaction.mockImplementation(async (callback: (manager: typeof tx) => unknown) => {
+      try {
+        return await callback(tx);
+      } finally {
+        release();
+      }
+    });
+    loginAttempts.lockSubject.mockImplementation(acquire);
+    loginAttempts.isLocked.mockImplementation(async () => blocked);
+    loginAttempts.recordFailure.mockImplementation(async () => {
+      failures += 1;
+      if (failures >= 10) blocked = true;
+      return blocked;
+    });
+    (verifyPasswordHash as jest.Mock).mockResolvedValue(false);
+
+    const results = await Promise.allSettled(Array.from({ length: 15 }, () => service.execute({
+      identifier: 'person@example.com',
+      password: 'wrong-password',
+      appId: 'merchant',
+    })));
+
+    expect(results.every((result) => result.status === 'rejected')).toBe(true);
+    expect(failures).toBe(10);
+    expect(verifyPasswordHash).toHaveBeenCalledTimes(10);
+    expect(loginAttempts.recordFailure).toHaveBeenCalledTimes(10);
   });
 });

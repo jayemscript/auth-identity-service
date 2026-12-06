@@ -6,8 +6,10 @@ Security rules apply to the app named in X-App-Id. The service does not provide 
 
 - Login IP allow/deny rules are checked for the selected app. A denied network returns 403 with code IP_RULE_DENIED.
 - Failed attempts are counted using an app-local keyed digest of the normalized identifier, so email and username attempts for the same account share a counter.
-- Five failed password attempts within 15 minutes create a 15-minute lockout. During an active lock, login returns the same generic 401 used for incorrect credentials.
-- A successful login resets the current counting window. Unknown identifiers are stored as keyed digests, not raw identifiers.
+- Ten failed password attempts within 15 minutes create a temporary lock. The first lock lasts one minute, the second lasts two minutes, and further locks within an hour of the last successful sign-in last five minutes. During an active lock, login returns the same generic 401 used for incorrect credentials, and blocked requests do not extend it.
+- The login route allows 30 requests per app and client IP each 60 seconds. The shared service ceiling of 600 requests per client IP also applies. Login IPs are resolved through the trusted proxy configuration.
+- Account attempts use an app-local keyed digest, so email and username share the same counter for one account across IPs. Device IDs do not affect lockouts. A successful login starts a new counting and escalation window. Unknown identifiers are stored as keyed digests, not raw identifiers.
+- `POST /v1/challenges/account-unlock` lets an app offer self-service unlock by verified email. Verification returns the exact lock expiry only after valid proof. Apply unlocks the original lockout; password reset also clears active temporary locks. Both sources are recorded in the audit log. Attempts and IP limits remain recorded.
 - Lockout state in one app does not affect the separate account in another app.
 
 ## Registration controls

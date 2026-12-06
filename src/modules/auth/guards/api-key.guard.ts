@@ -12,7 +12,10 @@ import { DataSource } from 'typeorm';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { verifyApiKey } from '../../../common/security';
 import { APP_CREDENTIAL_ONLY } from '../../../common/security/app-credential-only.decorator';
-import { DEFAULT_ROUTE_LIMIT } from '../../rate-limiter/rate-limit.constants';
+import {
+  DEFAULT_ROUTE_LIMIT,
+  LOGIN_ROUTE_LIMIT,
+} from '../../rate-limiter/rate-limit.constants';
 import { routeLimitKey } from '../../rate-limiter/rate-limit-key';
 import { RateLimitService } from '../../rate-limiter/rate-limit.service';
 
@@ -85,7 +88,9 @@ export class ApiKeyGuard implements CanActivate {
       request,
       context.switchToHttp().getResponse<Response>(),
       credential.app_id,
-      DEFAULT_ROUTE_LIMIT,
+      request.method === 'POST' && request.path === '/v1/auth/login'
+        ? LOGIN_ROUTE_LIMIT
+        : DEFAULT_ROUTE_LIMIT,
     );
     return true;
   }

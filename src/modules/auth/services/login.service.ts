@@ -15,6 +15,7 @@ import { AuthTokenPairResponseDto } from '../dtos';
 import { SecurityRulesService, LoginAttemptsService, UserDevicesService, AuditLogService, digestLoginSubject } from '../../security';
 import { PublishDomainEventService } from '../../events/services';
 import { normalizeIpAddress } from '../../../common/security/normalize-ip-address';
+import { LOGIN_FAILURE_THRESHOLD } from '../../security/services/login-attempts.service';
 
 let dummyPasswordHash: Promise<string> | undefined;
 
@@ -67,28 +68,36 @@ export class LoginService {
     const identifierHash = digestLoginSubject(subject, digestSecret);
     if (input.ipAddress)
       await this.securityRules.checkIp(this.dataSource.manager, { applicationId: appRow.id, ipAddress: input.ipAddress, operation: 'login' });
-    const threshold = 5;
-    const durationMinutes = 15;
-    if (await this.loginAttempts.isLocked(this.dataSource.manager, appRow.id, identifierHash))
-      throw new UnauthorizedException('The email, username, or password is incorrect.');
+    const credentialsValid = await this.dataSource.transaction(async (tx) => {
+      await this.loginAttempts.lockSubject(tx, appRow.id, identifierHash);
+      if (await this.loginAttempts.isLocked(tx, appRow.id, identifierHash))
+        return false;
 
-    let passwordMatches = false;
-    try {
-      const passwordHash = knownUser?.password_hash ?? await (dummyPasswordHash ??= hashPassword(
-        'auth-identity-invalid-login',
-      ));
-      passwordMatches = await verifyPasswordHash(passwordHash, input.password);
-    } catch {
-      throw new ServiceUnavailableException('Sign-in is temporarily unavailable.');
-    }
+      let passwordMatches = false;
+      try {
+        const passwordHash = knownUser?.password_hash ?? await (dummyPasswordHash ??= hashPassword(
+          'auth-identity-invalid-login',
+        ));
+        passwordMatches = await verifyPasswordHash(passwordHash, input.password);
+      } catch {
+        throw new ServiceUnavailableException('Sign-in is temporarily unavailable.');
+      }
 
-    if (!knownUser || !knownUser.password_hash || !passwordMatches) {
-      await this.dataSource.transaction(async (tx) => {
-        await tx.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`${appRow.id}:${identifierHash}`]);
-        await this.loginAttempts.recordFailure(tx, { applicationId: appRow.id, identifierHash, userId: knownUser?.id, ipAddress: input.ipAddress, threshold, durationMinutes });
-      });
+      if (!knownUser || !knownUser.password_hash || !passwordMatches) {
+        await this.loginAttempts.recordFailure(tx, {
+          applicationId: appRow.id,
+          identifierHash,
+          userId: knownUser?.id,
+          ipAddress: input.ipAddress,
+          threshold: LOGIN_FAILURE_THRESHOLD,
+        });
+        return false;
+      }
+      return true;
+    });
+
+    if (!credentialsValid)
       throw new UnauthorizedException('The email, username, or password is incorrect.');
-    }
 
     if (knownUser.deleted_at) {
       const deletedAt = new Date(knownUser.deleted_at).toISOString();
@@ -107,6 +116,9 @@ export class LoginService {
     let tokenPair: LoginExecutionResult | undefined;
     let deviceId: string | null = null;
     await this.dataSource.transaction(async (tx) => {
+      await this.loginAttempts.lockSubject(tx, appRow.id, identifierHash);
+      if (await this.loginAttempts.isLocked(tx, appRow.id, identifierHash))
+        throw new UnauthorizedException('The email, username, or password is incorrect.');
       const [app] = await tx.query(
         `SELECT id FROM apps.applications WHERE slug = $1 AND status = 'active' FOR UPDATE`,
         [input.appId],

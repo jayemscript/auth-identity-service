@@ -12,6 +12,7 @@ export default function AccountRecoveryChallengePage() {
     <ChallengePurposeDoc
       slug="account-recovery"
       previous={{ title: "Account deletion", href: "/docs/api/challenges/account-deletion" }}
+      next={{ title: "Account unlock", href: "/docs/api/challenges/account-unlock" }}
     />
   );
 }

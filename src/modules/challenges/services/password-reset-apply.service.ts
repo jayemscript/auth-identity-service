@@ -74,6 +74,23 @@ export class PasswordResetApplyService {
         [userId],
       ));
       if (!changed) throw new ConflictException('The account state changed. Request a fresh challenge.');
+      const clearedLockouts = unwrapQueryRows<{ id: string }>(await tx.query(
+        `UPDATE security.account_lockouts
+         SET unlocked_at = now()
+         WHERE application_id = $1 AND user_id = $2
+           AND unlocked_at IS NULL AND deleted_at IS NULL AND locked_until > clock_timestamp()
+         RETURNING id`,
+        [input.appId, userId],
+      ));
+      for (const lockout of clearedLockouts) {
+        await this.auditLog.execute(tx, {
+          applicationId: input.appId,
+          actorUserId: userId,
+          targetUserId: userId,
+          action: 'user.account_lockout.unlocked',
+          changes: { lockoutId: lockout.id, source: 'password_reset' },
+        });
+      }
       await revokeUserSessions(tx, {
         applicationId: input.appId,
         userId,

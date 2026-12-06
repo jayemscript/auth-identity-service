@@ -208,6 +208,39 @@ export const CHALLENGE_PURPOSE_DOCS = {
       "409 · This app account is no longer eligible for recovery.",
     ],
   },
+  "account-unlock": {
+    slug: "account-unlock",
+    title: "Account unlock",
+    description: "Let the owner clear a temporary sign-in lock by proving access to the account's verified email.",
+    methods: "OTP or token",
+    defaultMethod: "otp",
+    issueBody: { email: "user@example.test", method: "otp" },
+    issueRecipient: "user@example.test",
+    issueProof: "123456",
+    issueMeaning: "OTP is the default. Set method to token to request a link token instead. A currently locked, active, verified account receives a proof. Unknown, unlocked, deleted, disabled, and banned accounts receive 202 with proof and recipientEmail set to null. The app should show the same generic message for every request.",
+    issueAuthorization: "Use this app's credential. A user session is not required. Only a verified mailbox for an active temporary lock is eligible.",
+    issueRequiresSession: false,
+    applyMethod: "POST",
+    applyPath: "/v1/identity/account-unlock",
+    applyTitle: "Clear the temporary lock",
+    applySummary: "Clear only the original active lock bound to the proof. The user must sign in with their password afterward.",
+    applyBody: { challengeId: actionId, actionToken },
+    applyAuthorization: "Use the same app credential used to issue and verify the challenge. A user session is not required.",
+    applyRequiresSession: false,
+    applyMessage: "This app account was unlocked. Sign in with your password.",
+    applyMeaning: "The original temporary lock was cleared. Login attempt history remains recorded, and the challenge does not create a session.",
+    applyData: {
+      userId: "replace-with-user-id",
+      appId: "replace-with-app-id",
+      lockoutId: "replace-with-lockout-id",
+      lockedUntil: "<ISO 8601 timestamp>",
+      unlockedAt: "<ISO 8601 timestamp>",
+    },
+    applyErrors: [
+      "400 · The action token is invalid, expired, or already used.",
+      "409 · The original lock expired, changed, or was already cleared. Retry sign-in or issue a fresh challenge.",
+    ],
+  },
 } satisfies Record<string, ChallengePurposeDoc>;
 
 const sharedErrors = [
@@ -248,8 +281,8 @@ export function ChallengePurposeDoc({
   const proof = challenge.defaultMethod === "otp" ? "123456" : "replace-with-token-from-issue";
   const issuePath = `/v1/challenges/${challenge.slug}`;
   const verifyPath = `/v1/challenges/${challenge.slug}/replace-with-challenge-id/verify`;
-  const verifyAuthorization = slug === "account-recovery"
-    ? "Use the same app credential used to issue the challenge. Account recovery does not require a signed-in user session or a Bearer access token."
+  const verifyAuthorization = slug === "account-recovery" || slug === "account-unlock"
+    ? `Use the same app credential used to issue the challenge. ${challenge.title} does not require a signed-in user session or a Bearer access token.`
     : "Use the same app credential used to issue the challenge. Keep the same user session when this purpose requires one.";
 
   return (
@@ -318,12 +351,15 @@ export function ChallengePurposeDoc({
           authorization={verifyAuthorization}
           requestExample={formatJson({ proof })}
           responseStatus={200}
-          responseMeaning="The proof matched and was consumed. Save the actionToken for the apply request; account data is still unchanged."
+          responseMeaning={slug === "account-unlock"
+            ? "The proof matched and was consumed. The exact lockedUntil time is now available. Save the actionToken for apply; the account is still locked."
+            : "The proof matched and was consumed. Save the actionToken for the apply request; account data is still unchanged."}
           response={formatJson({
             message: "Challenge proof verified. Use the action token to apply the requested change.",
             data: {
               actionToken,
               expiresAt: "<ISO 8601 timestamp>",
+              ...(slug === "account-unlock" ? { lockedUntil: "<ISO 8601 timestamp>" } : {}),
             },
           })}
           errors={["400 · The proof is invalid, expired, exhausted, or already used.", ...sharedErrors]}

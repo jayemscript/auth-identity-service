@@ -8,6 +8,7 @@ import { UserSessionGuard } from '../auth/guards/user-session.guard';
 import { ChallengeController } from './controllers/challenge.controller';
 import { AccountDeletionController } from './controllers/account-deletion.controller';
 import { AccountRecoveryController } from './controllers/account-recovery.controller';
+import { AccountUnlockController } from './controllers/account-unlock.controller';
 import { EmailChangeController } from './controllers/email-change.controller';
 import { PasswordResetController } from './controllers/password-reset.controller';
 import { UsernameChangeController } from './controllers/username-change.controller';
@@ -15,6 +16,7 @@ import { OptionalUserSessionGuard } from './guards/optional-user-session.guard';
 import { ActionTokenClaimService } from './services/action-token-claim.service';
 import { AccountDeletionApplyService } from './services/account-deletion-apply.service';
 import { AccountRecoveryApplyService } from './services/account-recovery-apply.service';
+import { AccountUnlockApplyService } from './services/account-unlock-apply.service';
 import { ChallengeCryptographyService } from './services/challenge-cryptography.service';
 import { ChallengeIssueService } from './services/challenge-issue.service';
 import { ChallengeStoreService } from './services/challenge-store.service';
@@ -34,6 +36,7 @@ import { ChallengeOtpRepository } from './repositories/challenge-otp.repository'
     UsernameChangeController,
     AccountDeletionController,
     AccountRecoveryController,
+    AccountUnlockController,
   ],
   providers: [
     ApiKeyGuard,
@@ -51,6 +54,7 @@ import { ChallengeOtpRepository } from './repositories/challenge-otp.repository'
     UsernameChangeApplyService,
     AccountDeletionApplyService,
     AccountRecoveryApplyService,
+    AccountUnlockApplyService,
   ],
   exports: [EmailVerificationApplyService],
 })

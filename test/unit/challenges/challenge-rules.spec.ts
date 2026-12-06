@@ -4,10 +4,10 @@ import { actionTokenExpiresAt, isCredentialVersionCurrent, isSelfDeletedAccountR
 import { withMutationFallback } from '../../../src/modules/challenges/services/challenge-mutation.util';
 
 describe('challenge purpose and lifecycle rules', () => {
-  it('defines the six app-local challenge purposes without per-purpose app scopes', () => {
+  it('defines the app-local challenge purposes without per-purpose app scopes', () => {
     expect(Object.keys(CHALLENGE_PURPOSE_REGISTRY).sort()).toEqual([
-      'account-deletion', 'account-recovery', 'email-change', 'email-verification',
-      'password-reset', 'username-change',
+      'account-deletion', 'account-recovery', 'account-unlock', 'email-change',
+      'email-verification', 'password-reset', 'username-change',
     ]);
     expect(isChallengePurpose('email-verification')).toBe(true);
     expect(isChallengePurpose('magic-link')).toBe(false);

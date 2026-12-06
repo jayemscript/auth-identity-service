@@ -10,7 +10,7 @@
 | Identifier uniqueness | Email and username are global. | Email and username are unique within an app. Soft deletion keeps those identifiers reserved for recovery. |
 | Email verification | Apps may use external attestation or policy-controlled managed verification. | Every app requires the account's email to be verified by this service before a session can be created. Inline verified-email claims are rejected. |
 | App authorization | Credentials have scopes and apps have policy entries. | An app credential authorizes service operations for that app. There are no per-operation scopes or per-app policies. |
-| Challenges | Challenge catalog and old challenge instances are present, without this REST flow. | Issue proof → verify proof → apply one change. OTP digests are in PostgreSQL; token proofs and action tokens are in process memory. |
+| Challenges | Challenge catalog and old challenge instances are present, without this REST flow. | Issue proof → verify proof → apply one change. OTP digests are in PostgreSQL; token proofs and action tokens are in process memory. Account owners can also unlock a temporary login lock by proving their verified email. |
 | Delivery | No SMTP or challenge message sender is part of the service. | The issue response returns proof to the authenticated caller. The caller decides how to present or deliver it. Postman can run the complete API flow directly. |
 
 No account linking or SSO is included. Two accounts that happen to represent the same person remain independent.
@@ -41,8 +41,13 @@ The issue response is intended for the trusted app backend. In local development
 | Username change | otp or token | PATCH /v1/identity/username | Recent session. Proof is sent to the account's current verified email; apply uses the exact bound username. |
 | Account deletion | token only | POST /v1/identity/account-deletion | Recent session and fresh mailbox proof. Soft-delete only this app account and revoke its sessions. |
 | Account recovery | token only | POST /v1/identity/account-recovery | Restore only an account self-deleted in this app. Apply supplies newPassword; after successful mailbox proof, the response includes the original deletedAt timestamp. |
+| Account unlock | otp or token | POST /v1/identity/account-unlock | Restore sign-in after proving the verified email for the original active temporary lock. No user session is required. |
 
 The default method is OTP for purposes supporting both methods and token for deletion and recovery. OTPs are six digits, last five minutes, and allow five attempts. Token proofs last fifteen minutes. Action tokens last up to five minutes and never outlive their proof.
+
+Login locks after ten failed password attempts within fifteen minutes. The first lock lasts one minute, the second two minutes, and further locks within an hour after the last successful login last five minutes. An active lock continues to return the generic login 401 and blocked requests do not extend it. The login route also has a limit of 30 requests per app and client IP per minute.
+
+Account unlock uses the same issue → verify → apply engine. Eligible issuance returns proof only for an active, verified account with a live temporary lock. Ineligible requests return the same 202 response shape with proof and recipientEmail set to null. Verification returns lockedUntil only after valid proof. Apply unlocks only the original lockout ID and expiry. A stale challenge returns 409. Password reset also clears active temporary locks and records the source in the audit log. `unlocked_by_user_id` is removed; lockout history, attempt rows, and IP limits remain.
 
 ### Request examples
 
@@ -134,19 +139,22 @@ Token proofs and action tokens have no database rows; the process stores only th
 
 ## Migration order and rollout
 
-This refactor replaces the old migration history with two ordered baselines for a **fresh database**:
+This refactor replaces the old migration history with two ordered baselines for a **fresh database**, followed by the account-unlock migration:
 
 1. AppLocalIdentityBaseline creates apps, local users, password credentials, app credentials, and sessions.
 2. ChallengesSecurityEventsBaseline creates OTP challenges, security controls, and event/outbox tables.
+3. AccountUnlockChallenge removes the unused lockout actor column and permits the account-unlock OTP purpose. It preserves existing lock records and expirations.
 
-Replacing the migration history is not an in-place upgrade for an already migrated database. Create a fresh database, then apply both baselines in order. This implementation does not run or reset the database.
+Replacing the migration history is not an in-place upgrade for an already migrated database. Create a fresh database, then apply all three migrations in order. This implementation does not run or reset the database.
 
 Bootstrap remains two commands: bootstrap_apps and bootstrap_users. bootstrap_users creates one independent account per listed app. Use separate seed entries with different passwords when the app-local accounts need different passwords. No policy or scope bootstrap is used. The issue-app-credential command rotates the app's sole active key.
 
 ## Postman walkthrough
 
-Import postman/S01-app-local-challenges.postman_collection.json. Set baseUrl, appSlug, appCredential, and a second registered app's slug/key for cross-app checks. The collection registers temporary users through REST, verifies their app-local email addresses, and walks through the six challenge flows. It includes wrong-app, wrong-session, replay, expiry, and concurrent-apply checks. It uses Postman as the trusted caller; it requires no BFF, client framework, SMTP, SMS provider, callback receiver, or test-only endpoint.
+Use Postman with the app's registered key and slug. For account unlock, issue with `{ "email": "user@example.test" }` to use OTP, or `{ "email": "user@example.test", "method": "token" }` to use a link token. Submit the returned proof to `/v1/challenges/account-unlock/<challenge-id>/verify`, then submit `challengeId` and `actionToken` to `/v1/identity/account-unlock`. The same app credential is used for all three requests, and no Bearer user token is required. Test both methods, wrong-app credentials, replay, expiry, lock expiry or replacement between verify and apply, and password reset during a lock. Confirm `lockedUntil` appears only after proof verification.
+
+Postman can act as the trusted caller and read the proof from the issue response. No BFF, client framework, SMTP, SMS provider, callback receiver, or test-only endpoint is required.
 
 Use disposable identities because reset, email/username changes, deletion, and recovery change the account. Verify the same email separately under two apps, then confirm that the two user IDs and password credentials are independent. After resetting, changing, deleting, or recovering one account, sign in to the other app and confirm its credentials and sessions still work.
 
-Focused Jest tests call challenge rules and storage/business functions directly with fakes. They do not exercise HTTP controllers or PostgreSQL queries. The manual Postman walkthrough is the API/database verification. Skip lint and build checks for this change.
+Focused Jest tests call lockout policy and challenge business functions directly with fakes. They do not exercise HTTP controllers or PostgreSQL queries. The manual Postman walkthrough is the API/database verification. Skip lint and build checks for this change.

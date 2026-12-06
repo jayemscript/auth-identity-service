@@ -37,7 +37,7 @@ describe('ApiKeyGuard without credential scopes', () => {
       getHandler: () => handler,
       getClass: () => class Controller {},
     } as unknown as ExecutionContext;
-    return { context, request };
+    return { context, request, response };
   }
 
   beforeEach(() => {
@@ -87,6 +87,28 @@ describe('ApiKeyGuard without credential scopes', () => {
       expect.stringContaining("a.status = 'active'"),
       ['credential-id', 'merchant'],
     );
+    expect(rateLimitService.consume).toHaveBeenCalledWith(expect.any(String), 30);
+  });
+
+  it('returns 429 with Retry-After when the login route limit is reached', async () => {
+    const secret = 'app-secret';
+    dataSource.query = jest.fn().mockResolvedValue([{
+      secret_hash: createHash('sha256').update(secret).digest('hex'),
+      revoked_at: null,
+      app_id: 'merchant-id',
+    }]);
+    rateLimitService.consume = jest.fn().mockResolvedValue({
+      allowed: false,
+      retryAfterSeconds: 23,
+    });
+    const { context, response } = contextFor({
+      'x-api-key': `credential-id.${secret}`,
+      'x-app-id': 'merchant',
+    });
+
+    await expect(guard.canActivate(context)).rejects.toMatchObject({ status: 429 });
+    expect(rateLimitService.consume).toHaveBeenCalledWith(expect.any(String), 30);
+    expect(response.setHeader).toHaveBeenCalledWith('Retry-After', '23');
   });
 
   it('returns a clear forbidden error for the service key on credential-only operations', async () => {

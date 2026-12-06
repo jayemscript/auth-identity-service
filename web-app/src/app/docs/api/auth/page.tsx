@@ -7,6 +7,7 @@ import { Callout, DocsPage } from "@/components/site/docs-layout";
 const appHeaders = "--header 'X-App-Id: your-app-slug' --header 'X-API-Key: your-credential-id.your-secret' --header 'Content-Type: application/json'";
 
 const defaultLimit = "100 per route and client IP each 60 seconds, plus the 600 per-IP service ceiling.";
+const loginLimit = "30 requests per app and client IP each 60 seconds, plus the 600 per-IP service ceiling. A login lockout still returns the generic 401.";
 
 export const metadata: Metadata = {
   title: "Auth API",
@@ -56,8 +57,8 @@ export default function AuthApiPage() {
     "refreshTokenExpiresAt": "<ISO date-time>"
   }
 }`}
-          errors={["400 · Required fields or request values are invalid.", "401 · App, account, or password is invalid, or the account email is not verified. Unknown accounts and wrong passwords receive the same response.", "403 · The app or account is unavailable. If the password matches a deleted account, code ACCOUNT_DELETED includes details.deletedAt; no session is created.", "429 · The shared rate limit was reached.", "503 · Sign-in could not be completed temporarily."]}
-          rateLimit={defaultLimit}
+          errors={["400 · Required fields or request values are invalid.", "401 · App, account, or password is invalid, or the account email is not verified. Unknown accounts, wrong passwords, and active login locks receive the same response.", "403 · The app or account is unavailable. If the password matches a deleted account, code ACCOUNT_DELETED includes details.deletedAt; no session is created.", "429 · The per-app and IP login limit or shared service limit was reached. Retry-After gives the wait in seconds.", "503 · Sign-in could not be completed temporarily."]}
+          rateLimit={loginLimit}
           curl={`curl --request POST 'http://localhost:7000/v1/auth/login' \\
   ${appHeaders} \\
   --data '{"identifier":"sam@example.com","password":"replace-with-password","deviceId":"device_1234567890abcdef"}'`}

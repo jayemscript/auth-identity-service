@@ -54,6 +54,13 @@ export const CHALLENGE_PURPOSE_REGISTRY = {
     maxAttempts: 5,
     recentSessionRequired: false,
   },
+  'account-unlock': {
+    methods: emailMethods,
+    defaultMethod: 'otp',
+    expirySeconds: { otp: 300, token: 900 },
+    maxAttempts: 5,
+    recentSessionRequired: false,
+  },
 } satisfies Record<ChallengePurpose, ChallengePurposeDefinition>;
 
 export function isChallengePurpose(value: string): value is ChallengePurpose {

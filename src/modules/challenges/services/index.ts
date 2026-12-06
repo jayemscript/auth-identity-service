@@ -1,6 +1,7 @@
 export * from './action-token-claim.service';
 export * from './account-deletion-apply.service';
 export * from './account-recovery-apply.service';
+export * from './account-unlock-apply.service';
 export * from './challenge-cryptography.service';
 export * from './challenge-issue.service';
 export * from './challenge-store.service';

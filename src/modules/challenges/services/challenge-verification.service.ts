@@ -1,6 +1,7 @@
-import { BadRequestException, HttpException, Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, ConflictException, HttpException, Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { DataSource } from 'typeorm';
 import { ChallengeOtpRepository } from '../repositories/challenge-otp.repository';
-import type { ChallengePurpose } from '../challenge.types';
+import type { ChallengeOperation, ChallengePurpose } from '../challenge.types';
 import { actionTokenExpiresAt } from '../challenge-rules';
 import { ChallengeCryptographyService } from './challenge-cryptography.service';
 import { ChallengeStoreService } from './challenge-store.service';
@@ -16,6 +17,7 @@ export class ChallengeVerificationService {
     private readonly otpChallenges: ChallengeOtpRepository,
     private readonly store: ChallengeStoreService,
     private readonly cryptography: ChallengeCryptographyService,
+    private readonly dataSource: DataSource,
   ) {}
 
   async execute(input: {
@@ -24,7 +26,7 @@ export class ChallengeVerificationService {
     challengeId: string;
     proof: string;
     sessionId?: string;
-  }): Promise<{ actionToken: string; expiresAt: string }> {
+  }): Promise<{ actionToken: string; expiresAt: string; lockedUntil?: string }> {
     try {
       return await this.verify(input);
     } catch (error) {
@@ -41,7 +43,7 @@ export class ChallengeVerificationService {
     challengeId: string;
     proof: string;
     sessionId?: string;
-  }): Promise<{ actionToken: string; expiresAt: string }> {
+  }): Promise<{ actionToken: string; expiresAt: string; lockedUntil?: string }> {
     const now = Date.now();
     const proofDigest = this.cryptography.digest(input.proof);
     const verified = input.challengeId.startsWith('otp_')
@@ -65,6 +67,10 @@ export class ChallengeVerificationService {
         : undefined;
     if (!verified || verified.operation.decoy) throw new BadRequestException(INVALID_PROOF);
 
+    const lockedUntil = verified.operation.purpose === 'account-unlock'
+      ? await this.requireOriginalActiveLock(verified.operation)
+      : undefined;
+
     const actionToken = this.cryptography.newActionToken();
     const expiresAt = actionTokenExpiresAt(now, verified.expiresAt);
     try {
@@ -79,6 +85,42 @@ export class ChallengeVerificationService {
       if (error instanceof ServiceUnavailableException) throw error;
       throw new ServiceUnavailableException('Challenge token storage is unavailable. Request a new challenge.');
     }
-    return { actionToken, expiresAt: new Date(expiresAt).toISOString() };
+    return {
+      actionToken,
+      expiresAt: new Date(expiresAt).toISOString(),
+      ...(lockedUntil ? { lockedUntil } : {}),
+    };
+  }
+
+  private async requireOriginalActiveLock(
+    operation: ChallengeOperation,
+  ): Promise<string> {
+    const lockoutId = operation.data.lockoutId;
+    const expectedLockedUntil = operation.data.lockedUntil;
+    if (typeof lockoutId !== 'string' || typeof expectedLockedUntil !== 'string' ||
+      operation.target !== lockoutId || !operation.userId || !operation.credentialVersion)
+      throw new ConflictException('The account lock changed. Request a new unlock challenge.');
+
+    const [row] = await this.dataSource.query(
+      `SELECT lockout.locked_until
+       FROM security.account_lockouts lockout
+       JOIN identity.users user_row ON user_row.id = lockout.user_id
+         AND user_row.application_id = lockout.application_id
+       JOIN identity.user_configs config ON config.user_id = user_row.id
+         AND config.status = 'active'
+         AND (NOT config.is_banned OR config.ban_expires_at <= now())
+       WHERE lockout.id = $1 AND lockout.application_id = $2
+         AND lockout.user_id = $3 AND lockout.unlocked_at IS NULL
+         AND lockout.deleted_at IS NULL AND lockout.locked_until > clock_timestamp()
+         AND date_trunc('milliseconds', lockout.locked_until) = $6::timestamptz
+         AND user_row.deleted_at IS NULL AND user_row.email_verified_at IS NOT NULL
+         AND user_row.credential_version = $4
+         AND lower(user_row.email::text) = lower($5)
+       LIMIT 1`,
+      [lockoutId, operation.appId, operation.userId, operation.credentialVersion, operation.recipientEmail, expectedLockedUntil],
+    );
+    if (!row || new Date(row.locked_until).toISOString() !== expectedLockedUntil)
+      throw new ConflictException('The account lock changed. Request a new unlock challenge.');
+    return expectedLockedUntil;
   }
 }
