@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { ApiEndpoint, ApiModulePagination } from "@/components/site/api-docs";
-import { Callout, DocsPage } from "@/components/site/docs-layout";
+import { Callout, CodeBlock, DocsPage } from "@/components/site/docs-layout";
 
 const appHeaders = "--header 'X-App-Id: your-app-slug' --header 'X-API-Key: your-credential-id.your-secret' --header 'Content-Type: application/json'";
 
@@ -26,8 +26,21 @@ export default function AuthApiPage() {
           <p>Register or seed an account in this app, verify its email, and call login. Save the access token, refresh token, and session ID after sign-in completes. Each account belongs to one app. Send the access token as a Bearer token to list or revoke sessions. When access expires, send the refresh token to refresh and replace both tokens with the returned pair.</p>
           <p className="mt-2">Sessions use shared defaults: access tokens last 15 minutes, idle sessions expire after 7 days without refresh, and sessions have a 30-day hard limit. A fourth active login removes the session that was refreshed least recently. IP binding is off and refresh-token reuse detection is on.</p>
           <p className="mt-2">Apps may also offer <Link className="underline decoration-primary/50 underline-offset-4 hover:text-foreground" href="/docs/api/challenges/passwordless-login">passwordless sign-in</Link> or use <Link className="underline decoration-primary/50 underline-offset-4 hover:text-foreground" href="/docs/api/challenges/device-verification">new-device verification</Link> for password sign-in.</p>
-          <p className="mt-2">For an account with MFA, successful primary checks return <code>202 MFA_REQUIRED</code> with a pending token. <Link className="underline decoration-primary/50 underline-offset-4 hover:text-foreground" href="/docs/api/challenges/mfa-sign-in">Complete MFA sign-in</Link> to receive the session and tokens.</p>
           <p className="mt-2"><Link className="underline decoration-primary/50 underline-offset-4 hover:text-foreground" href="/docs/api/auth/sessions">Continue to Auth sessions →</Link></p>
+        </Callout>
+
+        <Callout title="If the account has MFA enabled">
+          <p>A successful password, passwordless, or device check does not create a session yet. The service returns HTTP <code>202</code> with <code>data.code</code> set to <code>MFA_REQUIRED</code>. Complete the second factor before the service issues session tokens.</p>
+          <CodeBlock label="MFA required response · HTTP 202">{`{
+  "message": "MFA is required to finish signing in.",
+  "data": {
+    "code": "MFA_REQUIRED",
+    "pendingToken": "replace-with-pending-token",
+    "expiresAt": "<ISO date-time>",
+    "methods": ["totp", "backup-code"]
+  }
+}`}</CodeBlock>
+          <p className="mt-2">Use <Link className="underline decoration-primary/50 underline-offset-4 hover:text-foreground" href="/docs/api/challenges/mfa-sign-in">MFA sign-in</Link> to submit the authenticator code, SMS code, passkey assertion, or a one-use backup code. Related guides: <Link className="underline decoration-primary/50 underline-offset-4 hover:text-foreground" href="/docs/api/challenges/totp-enrollment">set up an authenticator</Link>, <Link className="underline decoration-primary/50 underline-offset-4 hover:text-foreground" href="/docs/api/challenges/sms-mfa">set up SMS MFA</Link>, <Link className="underline decoration-primary/50 underline-offset-4 hover:text-foreground" href="/docs/api/challenges/passkeys">set up passkeys</Link>, <Link className="underline decoration-primary/50 underline-offset-4 hover:text-foreground" href="/docs/api/challenges/mfa-management">manage MFA and backup codes</Link>, and <Link className="underline decoration-primary/50 underline-offset-4 hover:text-foreground" href="/docs/api/challenges/trusted-devices">manage trusted devices</Link>.</p>
         </Callout>
 
         <ApiEndpoint
