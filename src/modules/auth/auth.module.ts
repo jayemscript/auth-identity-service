@@ -10,24 +10,27 @@ import { RevokeSessionsService } from './services/revoke-sessions.service';
 import { UserSessionGuard } from './guards/user-session.guard';
 import { SessionsController } from './controllers/sessions.controller';
 import { JwksController } from './controllers/jwks.controller';
-import { SessionIpBindingService } from './services/session-ip-binding.service';
-import { PolicyModule } from '../policies';
 import { SecurityModule } from '../security';
 import { EventsModule } from '../events/events.module';
+import { PasswordCredentialService } from './services/password-credential.service';
+import { SessionFinalizerService } from './services/session-finalizer.service';
+import { MfaModule } from '../mfa/mfa.module';
+import { RateLimiterModule } from '../rate-limiter/rate-limiter.module';
 
 @Module({
-  imports: [JwtModule.register({}), PolicyModule, SecurityModule, EventsModule],
+  imports: [JwtModule.register({}), SecurityModule, EventsModule, MfaModule, RateLimiterModule],
   controllers: [AuthController, SessionsController, JwksController],
   providers: [
     ApiKeyGuard,
     LoginService,
+    PasswordCredentialService,
+    SessionFinalizerService,
     VerifyTokenService,
     RefreshSessionService,
     ListSessionsService,
     RevokeSessionsService,
     UserSessionGuard,
-    SessionIpBindingService,
   ],
-  exports: [SessionIpBindingService],
+  exports: [JwtModule, PasswordCredentialService, SessionFinalizerService],
 })
 export class AuthModule {}

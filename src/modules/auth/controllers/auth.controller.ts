@@ -6,9 +6,10 @@ import {
   HttpStatus,
   Post,
   Req,
+  Res,
   UseGuards,
 } from '@nestjs/common';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import { ApiKeyGuard } from '../guards/api-key.guard';
 import { LoginService } from '../services/login.service';
 import { VerifyTokenService } from '../services/verify-token.service';
@@ -21,7 +22,6 @@ import {
   VerifyTokenRequestDto,
 } from '../dtos';
 import { successResponse } from '../../../common';
-import { RequireAppScopes } from '../../../common/security';
 
 @Controller('v1/auth')
 @UseGuards(ApiKeyGuard)
@@ -34,24 +34,34 @@ export class AuthController {
   ) {}
 
   @Post('login')
-  @RequireAppScopes('auth:login')
-  async execute(@Body() body: LoginRequestDto, @Req() request: Request) {
+  async execute(
+    @Body() body: LoginRequestDto,
+    @Req() request: Request,
+    @Res() response: Response,
+  ) {
+    response.setHeader('Cache-Control', 'no-store');
     const appId = request.header('x-app-id');
     if (!appId)
       throw new BadRequestException(
         'Choose an app by including its slug in the X-App-Id header.',
       );
-    const { userName, ...tokens } = await this.login.execute({
+    const result = await this.login.execute({
       ...body,
       appId,
       ipAddress: request.ip,
     });
-    return successResponse(`Welcome, ${userName}! You are signed in.`, tokens);
+    if ('kind' in result) {
+      return response.status(HttpStatus.ACCEPTED).json(successResponse(
+        'MFA is required to finish signing in.',
+        { code: 'MFA_REQUIRED', pendingToken: result.pendingToken, expiresAt: result.expiresAt, methods: result.methods },
+      ));
+    }
+    const { userName, ...tokens } = result;
+    return response.status(HttpStatus.CREATED).json(successResponse(`Welcome, ${userName}! You are signed in.`, tokens));
   }
 
   @Post('verify')
   @HttpCode(HttpStatus.OK)
-  @RequireAppScopes('tokens:verify')
   async verify(@Body() body: VerifyTokenRequestDto, @Req() request: Request) {
     const appSlug = request.header('x-app-id');
     if (!appSlug)
@@ -68,8 +78,12 @@ export class AuthController {
   }
 
   @Post('refresh')
-  @RequireAppScopes('tokens:refresh')
-  async refresh(@Body() body: RefreshTokenRequestDto, @Req() request: Request) {
+  async refresh(
+    @Body() body: RefreshTokenRequestDto,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    response.setHeader('Cache-Control', 'no-store');
     const appSlug = request.header('x-app-id');
     if (!appSlug)
       throw new BadRequestException(
@@ -84,7 +98,6 @@ export class AuthController {
   }
 
   @Post('logout')
-  @RequireAppScopes('sessions:revoke:self')
   @UseGuards(UserSessionGuard)
   async logout(
     @Req()

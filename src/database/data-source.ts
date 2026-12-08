@@ -4,7 +4,6 @@ import {
   User,
   UserConfig,
   Application,
-  UserApplicationAccess,
 } from '../modules/identity/entities';
 import { AuthSession, Verification } from '../modules/auth/entities';
 import { Accounts } from '../modules/identity/entities';
@@ -16,7 +15,6 @@ const ENTITIES = [
   Accounts,
   UserConfig,
   Application,
-  UserApplicationAccess,
   AuthSession,
   Verification,
 ];

@@ -1,7 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { EntityManager } from 'typeorm';
-import { DomainEventType } from '../event-catalog';
+import { DomainEventType, isDomainEventType } from '../event-types';
 
 export interface PublishDomainEventInput {
   applicationId: string;
@@ -16,6 +16,9 @@ type QueryManager = Pick<EntityManager, 'query'>;
 @Injectable()
 export class PublishDomainEventService {
   async execute(manager: QueryManager, input: PublishDomainEventInput) {
+    if (!isDomainEventType(input.eventType))
+      throw new BadRequestException('The domain event type is unsupported.');
+
     const eventId = randomUUID();
     const payload = { ...input.payload };
     await manager.query(

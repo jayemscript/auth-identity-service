@@ -2,11 +2,12 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { ApiEndpoint, ApiModulePagination } from "@/components/site/api-docs";
-import { Callout, DocsPage } from "@/components/site/docs-layout";
+import { Callout, CodeBlock, DocsPage } from "@/components/site/docs-layout";
 
 const appHeaders = "--header 'X-App-Id: your-app-slug' --header 'X-API-Key: your-credential-id.your-secret' --header 'Content-Type: application/json'";
 
 const defaultLimit = "100 per route and client IP each 60 seconds, plus the 600 per-IP service ceiling.";
+const loginLimit = "30 requests per app and client IP each 60 seconds, plus the 600 per-IP service ceiling. A login lockout still returns the generic 401.";
 
 export const metadata: Metadata = {
   title: "Auth API",
@@ -20,10 +21,27 @@ export default function AuthApiPage() {
       title="Auth API"
     >
       <div className="space-y-6">
-        <p className="text-sm leading-7 text-muted-foreground">App endpoints require the registered app slug in <code>X-App-Id</code> and an app credential in <code>X-API-Key</code>. Credentials need the scope listed for each operation. The shared <code>API_KEY</code> fallback is also accepted on <code>/v1</code> routes. See the <Link className="underline decoration-primary/50 underline-offset-4 hover:text-foreground" href="/docs/api">API Reference overview</Link> for the common headers and response format.</p>
+        <p className="text-sm leading-7 text-muted-foreground">App endpoints require the registered app slug in <code>X-App-Id</code> and that app's active key in <code>X-API-Key</code>. Keys are not divided into operation scopes. See the <Link className="underline decoration-primary/50 underline-offset-4 hover:text-foreground" href="/docs/api">API Reference overview</Link> for the common headers and response format.</p>
         <Callout title="Typical sign-in flow">
-          <p>Register or seed a user in this app, call login, and save the returned access token, refresh token, and session ID. Send the access token as a Bearer token to list or revoke sessions. When access expires, send the refresh token to refresh and replace both tokens with the returned pair.</p>
+          <p>Register or seed an account in this app, verify its sign-in contact, and call login. Email accounts use their email or username. Phone-registration accounts use their verified E.164 login phone or username. Save the access token, refresh token, and session ID after sign-in completes. Each account belongs to one app. Send the access token as a Bearer token to list or revoke sessions. When access expires, send the refresh token to refresh and replace both tokens with the returned pair.</p>
+          <p className="mt-2">Sessions use shared defaults: access tokens last 15 minutes, idle sessions expire after 7 days without refresh, and sessions have a 30-day hard limit. A fourth active login removes the session that was refreshed least recently. IP binding is off and refresh-token reuse detection is on.</p>
+          <p className="mt-2">Apps may also offer <Link className="underline decoration-primary/50 underline-offset-4 hover:text-foreground" href="/docs/api/challenges/passwordless-login">passwordless sign-in</Link> or use <Link className="underline decoration-primary/50 underline-offset-4 hover:text-foreground" href="/docs/api/challenges/device-verification">new-device verification</Link> for password sign-in.</p>
+          <p className="mt-2">The email-based new-device challenge is for email-login accounts. Phone-login accounts use the standard login route and still complete enrolled MFA. The login phone is separate from an SMS MFA phone.</p>
           <p className="mt-2"><Link className="underline decoration-primary/50 underline-offset-4 hover:text-foreground" href="/docs/api/auth/sessions">Continue to Auth sessions →</Link></p>
+        </Callout>
+
+        <Callout title="If the account has MFA enabled">
+          <p>A successful password, passwordless, or device check does not create a session yet. The service returns HTTP <code>202</code> with <code>data.code</code> set to <code>MFA_REQUIRED</code>. Complete the second factor before the service issues session tokens.</p>
+          <CodeBlock label="MFA required response · HTTP 202">{`{
+  "message": "MFA is required to finish signing in.",
+  "data": {
+    "code": "MFA_REQUIRED",
+    "pendingToken": "replace-with-pending-token",
+    "expiresAt": "<ISO date-time>",
+    "methods": ["totp", "sms", "passkey", "backup-code"]
+  }
+}`}</CodeBlock>
+          <p className="mt-2">Use <Link className="underline decoration-primary/50 underline-offset-4 hover:text-foreground" href="/docs/api/challenges/mfa-sign-in">MFA sign-in</Link> to choose one of the enrolled methods: TOTP, SMS, passkey, or a backup code. The <code>202 MFA_REQUIRED</code> response lists available methods. Related guides: <Link className="underline decoration-primary/50 underline-offset-4 hover:text-foreground" href="/docs/api/challenges/totp-enrollment">set up an authenticator</Link>, <Link className="underline decoration-primary/50 underline-offset-4 hover:text-foreground" href="/docs/api/challenges/sms-mfa">set up SMS MFA</Link>, <Link className="underline decoration-primary/50 underline-offset-4 hover:text-foreground" href="/docs/api/challenges/passkeys">set up passkeys</Link>, <Link className="underline decoration-primary/50 underline-offset-4 hover:text-foreground" href="/docs/api/challenges/mfa-management">manage MFA methods and backup codes</Link>, and <Link className="underline decoration-primary/50 underline-offset-4 hover:text-foreground" href="/docs/api/challenges/trusted-devices">manage trusted devices</Link>.</p>
         </Callout>
 
         <ApiEndpoint
@@ -31,20 +49,21 @@ export default function AuthApiPage() {
           method="POST"
           path="/v1/auth/login"
           title="Sign in"
-          summary="Authenticate with an email address or username and password. The optional deviceId is a 22–128 character base64url identifier supplied by the consuming app."
-          authorization="App credential with auth:login, or the shared API_KEY fallback."
+          summary="Authenticate an email account with email or username, or a phone account with its verified E.164 phone number or username, and a password. The optional deviceId is supplied by the consuming app."
+          authorization="The active app credential for the app in X-App-Id."
           request="Send the account identifier and exact password. deviceId is optional."
           requestExample={`{
-  "identifier": "sam@example.com",
+  "identifier": "+6591234567",
   "password": "replace-with-password",
   "deviceId": "device_1234567890abcdef"
 }`}
           requestFields={[
-            { field: "identifier", example: "sam@example.com", description: "The user's email address or username. The service trims spaces and converts it to lowercase before looking up the account." },
+            { field: "identifier", example: "+6591234567", description: "For an email account, use its email or username. For a phone-registration account, use its verified E.164 login phone or username. A profile or SMS MFA phone is not a login identifier. The service trims spaces and converts the value to lowercase." },
             { field: "password", example: "replace-with-password", description: "The exact password the user chose. It is checked as supplied and must be at most 128 characters." },
             { field: "deviceId", example: "device_1234567890abcdef", description: "Optional stable identifier from the consuming app. When supplied, it must contain 22–128 letters, digits, underscores, or hyphens." },
           ]}
           responseStatus={201}
+          responseMeaning="A sign-in that passes all requirements returns a session and tokens. An MFA-enrolled account returns 202 with data.code MFA_REQUIRED and a pending token."
           response={`{
   "message": "Welcome, sam! You are signed in.",
   "data": {
@@ -55,11 +74,11 @@ export default function AuthApiPage() {
     "refreshTokenExpiresAt": "<ISO date-time>"
   }
 }`}
-          errors={["400 · Required fields or request values are invalid.", "401 · App, account, or password is invalid, or this app requires email verification.", "403 · The credential lacks auth:login or the app blocks sign-in.", "409 · SESSION_LIMIT_REACHED when the app's session limit blocks a new session.", "429 · The shared rate limit was reached.", "503 · Sign-in could not be completed temporarily."]}
-          rateLimit={defaultLimit}
+          errors={["400 · Required fields or request values are invalid.", "401 · App, account, or password is invalid, or the account's email or login phone is not verified. Unknown accounts, wrong passwords, and active login locks receive the same response.", "403 · The app or account is unavailable. If the password matches a deleted account, code ACCOUNT_DELETED includes details.deletedAt; no session is created.", "429 · The per-app and IP login limit or shared service limit was reached. Retry-After gives the wait in seconds.", "503 · Sign-in could not be completed temporarily."]}
+          rateLimit={loginLimit}
           curl={`curl --request POST 'http://localhost:7000/v1/auth/login' \\
   ${appHeaders} \\
-  --data '{"identifier":"sam@example.com","password":"replace-with-password","deviceId":"device_1234567890abcdef"}'`}
+  --data '{"identifier":"+6591234567","password":"replace-with-password","deviceId":"device_1234567890abcdef"}'`}
         />
 
         <ApiEndpoint
@@ -68,7 +87,7 @@ export default function AuthApiPage() {
           path="/v1/auth/verify"
           title="Verify a token"
           summary="Check the token type and whether its app-bound session is still active. An inactive or app-mismatched token is a successful check and returns active: false with HTTP 200."
-          authorization="App credential with tokens:verify, or the shared API_KEY fallback."
+          authorization="The active app credential for the app in X-App-Id."
           request="The token must be issued for the app in X-App-Id. Choose the tokenType that matches the value you are checking."
           requestExample={`{
   "token": "replace-with-access-token",
@@ -89,7 +108,7 @@ export default function AuthApiPage() {
     "expiresAt": "<ISO date-time>"
   }
 }`}
-          errors={["400 · token or tokenType is missing or invalid.", "403 · The credential lacks tokens:verify.", "429 · The shared rate limit was reached.", "503 · The service could not check the session temporarily. A token that is invalid or inactive returns active: false instead of an error."]}
+          errors={["400 · token or tokenType is missing or invalid.", "401 · The app credential is missing or invalid.", "429 · The shared rate limit was reached.", "503 · The service could not check the session temporarily. A token that is invalid or inactive returns active: false instead of an error."]}
           rateLimit={defaultLimit}
           curl={`curl --request POST 'http://localhost:7000/v1/auth/verify' \\
   ${appHeaders} \\
@@ -101,8 +120,8 @@ export default function AuthApiPage() {
           method="POST"
           path="/v1/auth/refresh"
           title="Refresh a session"
-          summary="Rotate a valid refresh token and issue a new access and refresh token for the same session. Replace the saved pair with the response. Reusing an older refresh token can end the session when reuse detection is enabled."
-          authorization="App credential with tokens:refresh, or the shared API_KEY fallback."
+          summary="Rotate a valid refresh token and issue a new access and refresh token for the same session. Replace the saved pair with the response. Reusing an older refresh token revokes the session."
+          authorization="The active app credential for the app in X-App-Id."
           request="Use the latest refresh token returned by login or the previous refresh."
           requestExample={`{
   "refreshToken": "replace-with-refresh-token"
@@ -121,7 +140,7 @@ export default function AuthApiPage() {
     "refreshTokenExpiresAt": "<ISO date-time>"
   }
 }`}
-          errors={["400 · refreshToken is missing.", "401 · The refresh token is invalid, expired, already used, or belongs to another app.", "403 · The credential lacks tokens:refresh.", "429 · The shared rate limit was reached."]}
+          errors={["400 · refreshToken is missing.", "401 · The refresh token is invalid, expired, already used, belongs to another app, or is tied to an unverified account.", "429 · The shared rate limit was reached."]}
           rateLimit={defaultLimit}
           curl={`curl --request POST 'http://localhost:7000/v1/auth/refresh' \\
   ${appHeaders} \\
@@ -134,14 +153,14 @@ export default function AuthApiPage() {
           path="/v1/auth/logout"
           title="Sign out the current session"
           summary="Revoke the active session identified by the access token. After logout, that token cannot access protected session routes."
-          authorization="App credential with sessions:revoke:self and a matching Authorization: Bearer access token."
+          authorization="The app credential and a matching Authorization: Bearer access token."
           request="No JSON body. Send Authorization: Bearer <access-token> for the active session you want to end."
           responseStatus={201}
           response={`{
   "message": "You have been signed out.",
   "data": { "revoked": 1 }
 }`}
-          errors={["401 · The access token or session is invalid, expired, revoked, or lacks required email proof.", "403 · The credential lacks sessions:revoke:self or the token belongs to another app.", "429 · The shared rate limit was reached."]}
+          errors={["401 · The access token or session is invalid, expired, revoked, or the account's sign-in contact is not verified.", "403 · The token belongs to another app or account.", "429 · The shared rate limit was reached."]}
           rateLimit={defaultLimit}
           curl={`curl --request POST 'http://localhost:7000/v1/auth/logout' \\
   ${appHeaders} \\

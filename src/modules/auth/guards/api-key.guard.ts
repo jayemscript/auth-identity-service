@@ -10,33 +10,28 @@ import {
 import type { Request, Response } from 'express';
 import { DataSource } from 'typeorm';
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { Reflector } from '@nestjs/core';
 import { verifyApiKey } from '../../../common/security';
-import {
-  APP_ANY_SCOPES,
-  APP_SCOPES,
-  hasAnyRequiredScope,
-  hasRequiredScopes,
-} from '../../../common/security/app-scopes';
+import { APP_CREDENTIAL_ONLY } from '../../../common/security/app-credential-only.decorator';
 import {
   DEFAULT_ROUTE_LIMIT,
-  RATE_LIMIT_OVERRIDE_SCOPE,
+  LOGIN_ROUTE_LIMIT,
 } from '../../rate-limiter/rate-limit.constants';
 import { routeLimitKey } from '../../rate-limiter/rate-limit-key';
 import { RateLimitService } from '../../rate-limiter/rate-limit.service';
 
-type RateLimitedRequest = Request & { rateLimitOverride?: number };
+type AppRequest = Request & {
+  applicationCredential?: { id: string; appId: string };
+};
 
 @Injectable()
 export class ApiKeyGuard implements CanActivate {
   constructor(
     private readonly dataSource: DataSource,
-    private readonly reflector: Reflector,
     private readonly rateLimitService: RateLimitService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const request = context.switchToHttp().getRequest<RateLimitedRequest>();
+    const request = context.switchToHttp().getRequest<AppRequest>();
     const supplied = request.header('x-api-key') ?? '';
     const slug = request.header('x-app-id');
     if (!slug)
@@ -45,34 +40,16 @@ export class ApiKeyGuard implements CanActivate {
       );
 
     if (verifyApiKey(process.env.API_KEY ?? '', supplied)) {
-      if (request.rateLimitOverride !== undefined)
+      const credentialOnly =
+        Reflect.getMetadata(APP_CREDENTIAL_ONLY, context.getHandler()) === true ||
+        Reflect.getMetadata(APP_CREDENTIAL_ONLY, context.getClass()) === true;
+      if (credentialOnly)
         throw new ForbiddenException(
-          'The service API key cannot override an app rate limit. Use an app credential with the rate-limit:override scope.',
+          'This operation requires a registered app credential.',
         );
-
-      const [application] = await this.dataSource.query(
-        `SELECT id FROM apps.applications
-         WHERE slug = $1 AND status = 'active'`,
-        [slug.toLowerCase()],
+      throw new UnauthorizedException(
+        'The service API key is reserved for health checks. Use this app’s registered credential.',
       );
-      if (!application)
-        throw new UnauthorizedException(
-          'The X-App-Id header must identify an active registered app.',
-        );
-
-      request['applicationCredential'] = {
-        id: 'service-api-key',
-        appId: application.id,
-        scopes: [],
-        serviceKey: true,
-      };
-      await this.enforceRouteLimit(
-        request,
-        context.switchToHttp().getResponse<Response>(),
-        application.id,
-        DEFAULT_ROUTE_LIMIT,
-      );
-      return true;
     }
 
     const [credentialId, secret, extra] = supplied.split('.');
@@ -83,13 +60,11 @@ export class ApiKeyGuard implements CanActivate {
     }
 
     const [credential] = await this.dataSource.query(
-      `SELECT c.secret_hash, c.expires_at, c.revoked_at, a.id AS app_id,
-         COALESCE(array_agg(s.scope) FILTER (WHERE s.scope IS NOT NULL), '{}') AS scopes
+      `SELECT c.secret_hash, c.revoked_at, a.id AS app_id
        FROM apps.application_credentials c
        JOIN apps.applications a ON a.id = c.application_id
-       LEFT JOIN apps.application_credential_scopes s ON s.credential_id = c.id
        WHERE c.id = $1 AND a.slug = $2 AND a.status = 'active'
-       GROUP BY c.secret_hash, c.expires_at, c.revoked_at, a.id`,
+       LIMIT 1`,
       [credentialId, slug.toLowerCase()],
     );
     const actualHash = createHash('sha256').update(secret).digest();
@@ -102,43 +77,22 @@ export class ApiKeyGuard implements CanActivate {
     if (
       !credential ||
       !secretMatches ||
-      credential.revoked_at ||
-      (credential.expires_at && new Date(credential.expires_at) <= new Date())
+      credential.revoked_at
     )
       throw new UnauthorizedException(
-        'The API credential is invalid, expired, revoked, or is not issued for this app.',
+        'The API credential is invalid, revoked, or is not issued for this app.',
       );
 
-    const configuredRequiredScopes = this.reflector.getAllAndOverride<string[]>(
-      APP_SCOPES,
-      [context.getHandler(), context.getClass()],
-    );
-    const anyRequiredScopes = this.reflector.getAllAndOverride<string[]>(
-      APP_ANY_SCOPES,
-      [context.getHandler(), context.getClass()],
-    ) ?? [];
-    const requiredScopes = configuredRequiredScopes ??
-      (anyRequiredScopes.length > 0 ? [] : ['auth:use']);
-    const scopes = credential.scopes as string[];
-    const override = request.rateLimitOverride;
-    if (
-      !hasRequiredScopes(scopes, requiredScopes) ||
-      (anyRequiredScopes.length > 0 &&
-        !hasAnyRequiredScope(scopes, anyRequiredScopes))
-    )
-      throw new ForbiddenException(
-        'This API credential does not have permission to use this operation.',
-      );
-    if (override !== undefined && !scopes.includes(RATE_LIMIT_OVERRIDE_SCOPE))
-      throw new ForbiddenException(
-        'This API credential needs the rate-limit:override scope to set a custom limit.',
-      );
-    request['applicationCredential'] = { id: credentialId, appId: credential.app_id, scopes };
+    request['applicationCredential'] = { id: credentialId, appId: credential.app_id };
+    const devicePasswordLogin = request.method === 'POST' && request.path === '/v1/auth/device-verification';
     await this.enforceRouteLimit(
       request,
       context.switchToHttp().getResponse<Response>(),
       credential.app_id,
-      override ?? DEFAULT_ROUTE_LIMIT,
+      request.method === 'POST' && (request.path === '/v1/auth/login' || devicePasswordLogin)
+        ? LOGIN_ROUTE_LIMIT
+        : DEFAULT_ROUTE_LIMIT,
+      devicePasswordLogin ? 'POST:/v1/auth/login' : undefined,
     );
     return true;
   }
@@ -148,9 +102,10 @@ export class ApiKeyGuard implements CanActivate {
     response: Response,
     appId: string,
     limit: number,
+    routeOverride?: string,
   ): Promise<void> {
     const result = await this.rateLimitService.consume(
-      routeLimitKey(request, appId),
+      routeLimitKey(request, appId, routeOverride),
       limit,
     );
     if (result.allowed) return;

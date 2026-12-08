@@ -2,7 +2,6 @@ import {
   BadRequestException,
   CanActivate,
   ExecutionContext,
-  ForbiddenException,
   HttpException,
   HttpStatus,
   Injectable,
@@ -13,14 +12,10 @@ import type { Request, Response } from 'express';
 import { ApiKeyGuard } from '../auth/guards/api-key.guard';
 import {
   DEFAULT_ROUTE_LIMIT,
-  MAX_RATE_LIMIT_OVERRIDE,
-  RATE_LIMIT_WINDOW_MS,
   SERVICE_IP_LIMIT,
 } from './rate-limit.constants';
 import { routeLimitKey, serviceIpLimitKey } from './rate-limit-key';
 import { RateLimitService } from './rate-limit.service';
-
-type RateLimitedRequest = Request & { rateLimitOverride?: number };
 
 @Injectable()
 export class RateLimitGuard implements CanActivate {
@@ -30,19 +25,15 @@ export class RateLimitGuard implements CanActivate {
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const request = context.switchToHttp().getRequest<RateLimitedRequest>();
+    const request = context.switchToHttp().getRequest<Request>();
     if (request.method === 'OPTIONS' || this.isSwaggerRequest(request.path))
       return true;
 
     const response = context.switchToHttp().getResponse<Response>();
     await this.consume(serviceIpLimitKey(request), SERVICE_IP_LIMIT, response);
 
-    const override = this.readOverride(request);
-    if (override !== undefined && !this.hasAppCredentialGuard(context))
-      throw new ForbiddenException(
-        'The rate-limit header requires an app credential with the rate-limit:override scope.',
-      );
-    request.rateLimitOverride = override;
+    if (request.headers['rate-limit'] !== undefined)
+      throw new BadRequestException('The rate-limit header is not supported.');
 
     if (!this.hasAppCredentialGuard(context)) {
       await this.consume(
@@ -52,44 +43,6 @@ export class RateLimitGuard implements CanActivate {
       );
     }
     return true;
-  }
-
-  private readOverride(request: Request): number | undefined {
-    const rawHeader = request.headers['rate-limit'];
-    if (rawHeader === undefined) return undefined;
-
-    const occurrences = request.rawHeaders.reduce(
-      (count, header, index) =>
-        index % 2 === 0 && header.toLowerCase() === 'rate-limit'
-          ? count + 1
-          : count,
-      0,
-    );
-    if (occurrences > 1)
-      throw new BadRequestException('Send the rate-limit header only once.');
-
-    if (process.env.RATE_LIMITER?.trim().toLowerCase() !== 'true')
-      throw new BadRequestException(
-        'Rate-limit header overrides are disabled for this service.',
-      );
-
-    if (
-      Array.isArray(rawHeader) ||
-      !/^(?:[1-9]\d?|[12]\d{2}|300)$/.test(rawHeader.trim())
-    )
-      throw new BadRequestException(
-        `The rate-limit header must be an integer from 1 to ${MAX_RATE_LIMIT_OVERRIDE}.`,
-      );
-
-    return Number(rawHeader.trim());
-  }
-
-  private hasAppCredentialGuard(context: ExecutionContext): boolean {
-    const handlerGuards =
-      this.reflector.get<unknown[]>(GUARDS_METADATA, context.getHandler()) ?? [];
-    const controllerGuards =
-      this.reflector.get<unknown[]>(GUARDS_METADATA, context.getClass()) ?? [];
-    return [...handlerGuards, ...controllerGuards].includes(ApiKeyGuard);
   }
 
   private async consume(
@@ -109,5 +62,13 @@ export class RateLimitGuard implements CanActivate {
 
   private isSwaggerRequest(path: string): boolean {
     return /^\/docs(?:\/|-|$)/.test(path);
+  }
+
+  private hasAppCredentialGuard(context: ExecutionContext): boolean {
+    const handlerGuards =
+      this.reflector.get<unknown[]>(GUARDS_METADATA, context.getHandler()) ?? [];
+    const controllerGuards =
+      this.reflector.get<unknown[]>(GUARDS_METADATA, context.getClass()) ?? [];
+    return [...handlerGuards, ...controllerGuards].includes(ApiKeyGuard);
   }
 }

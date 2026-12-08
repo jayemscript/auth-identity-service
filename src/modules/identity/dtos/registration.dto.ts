@@ -41,24 +41,8 @@ export class RegisterUserDto {
   @MaxLength(32)
   phone?: string;
 
-  @IsOptional()
-  @Transform(({ value }) =>
-    typeof value === 'string' ? value.trim().toLowerCase() : value,
-  )
-  @IsEmail()
-  @MaxLength(320)
-  verifiedEmail?: string;
 }
 
 export class RegistrationResponseDto {
   userId!: string;
-}
-
-export class VerifyRegistrationEmailDto {
-  @Transform(({ value }) =>
-    typeof value === 'string' ? value.trim().toLowerCase() : value,
-  )
-  @IsEmail()
-  @MaxLength(320)
-  verifiedEmail!: string;
 }

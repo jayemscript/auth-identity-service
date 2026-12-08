@@ -3,9 +3,9 @@ import type { Auth } from 'better-auth/types';
 import { jwt, username } from 'better-auth/plugins';
 import { Pool } from 'pg';
 import { randomUUID } from 'node:crypto';
-import * as argon2 from 'argon2';
 import { config as loadEnv } from 'dotenv';
 import { bindBetterAuthToTypeOrmTransaction } from '../common/database';
+import { hashPassword, verifyPasswordHash } from './password-hashing';
 
 // Better Auth's pool is constructed during module evaluation, before Nest's
 // ConfigModule loads .env. Load it here so the pool captures the DB settings.
@@ -37,10 +37,9 @@ function createOptions(): BetterAuthOptions {
       minPasswordLength: 8,
       maxPasswordLength: 128,
       password: {
-        hash: (password: string) =>
-          argon2.hash(password, { type: argon2.argon2id }),
+        hash: hashPassword,
         verify: ({ hash, password }: { hash: string; password: string }) =>
-          argon2.verify(hash, password),
+          verifyPasswordHash(hash, password),
       },
     },
     user: {
@@ -51,6 +50,13 @@ function createOptions(): BetterAuthOptions {
         updatedAt: 'updated_at',
       },
       additionalFields: {
+        applicationId: {
+          type: 'string',
+          fieldName: 'application_id',
+          required: false,
+          input: false,
+          returned: false,
+        },
         phoneNumber: {
           type: 'string',
           fieldName: 'phone_number',

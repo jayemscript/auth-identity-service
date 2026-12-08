@@ -1,12 +1,13 @@
 import {
   ConflictException,
   ForbiddenException,
+  HttpException,
   Injectable,
-  UnprocessableEntityException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { DataSource } from 'typeorm';
-import { auth } from '../../../auth/better-auth';
-import { withBetterAuthTransaction } from '../../../common/database';
+import { randomUUID } from 'node:crypto';
+import { hashPassword } from '../../../auth/password-hashing';
 import { RegistrationResponseDto } from '../dtos';
 import { SecurityRulesService, AuditLogService } from '../../security';
 import { PublishDomainEventService } from '../../events/services';
@@ -17,7 +18,6 @@ export interface RegisterUserInput {
   password: string;
   username?: string;
   phone?: string;
-  verifiedEmail?: string;
   source: 'registration';
   applicationId: string;
   ipAddress?: string;
@@ -59,7 +59,7 @@ export class RegisterUserService {
   async execute(input: RegisterUserInput): Promise<RegistrationResponseDto> {
     const manager = this.dataSource.manager;
     const app = await manager.query(
-      `SELECT id, status FROM apps.applications WHERE id = $1`,
+      `SELECT id, slug, status FROM apps.applications WHERE id = $1`,
       [input.applicationId],
     );
     if (!app.length || app[0].status !== 'active')
@@ -69,116 +69,83 @@ export class RegisterUserService {
     if (input.ipAddress)
       await this.securityRules.checkIp(manager, { applicationId: app[0].id, ipAddress: input.ipAddress, operation: 'registration' });
     await this.securityRules.checkEmailDomain(manager, { applicationId: app[0].id, email: input.email });
-    const verified = input.verifiedEmail?.trim().toLowerCase() === input.email.trim().toLowerCase();
-    if (input.verifiedEmail && !verified)
-      throw new ForbiddenException('The verified email must match the account email address.');
+
+    let passwordHash: string;
+    try {
+      passwordHash = await hashPassword(input.password);
+    } catch {
+      throw new ServiceUnavailableException('The password service is temporarily unavailable.');
+    }
 
     try {
-      const signUp = auth.api.signUpEmail as unknown as (args: {
-        body: Record<string, unknown>;
-      }) => Promise<{ user: { id: string } }>;
       return await this.dataSource.transaction(async (tx) => {
+        const [currentApp] = await tx.query(
+          `SELECT id FROM apps.applications
+           WHERE id = $1 AND status = 'active' FOR UPDATE`,
+          [app[0].id],
+        );
+        if (!currentApp)
+          throw new ForbiddenException(
+            'This app could not be found or is currently unavailable.',
+          );
+        const userId = randomUUID();
         const [existing] = await tx.query(
           `SELECT id FROM identity.users
-           WHERE lower(email) = $1
-             OR ($2::text IS NOT NULL AND lower(username) = $2)
+           WHERE application_id = $1
+             AND (email = $2::citext
+               OR ($3::text IS NOT NULL AND username = $3::citext))
            FOR UPDATE`,
-          [input.email.trim().toLowerCase(), input.username?.trim().toLowerCase() ?? null],
+          [currentApp.id, input.email.trim().toLowerCase(), input.username?.trim().toLowerCase() ?? null],
         );
         if (existing)
           throw new ConflictException(
-            'An account with this email address or username already exists.',
+            'An account with this email address or username already exists in this app.',
           );
 
-        const created = await withBetterAuthTransaction(tx, () =>
-          signUp({
-            body: {
-              name: input.name.trim(),
-              email: input.email.trim().toLowerCase(),
-              password: input.password,
-              ...(input.phone ? { phoneNumber: input.phone.trim() } : {}),
-              ...(input.username
-                ? { username: input.username.trim().toLowerCase() }
-                : {}),
-            },
-          }),
+        await tx.query(
+          `INSERT INTO identity.users
+             (id, application_id, name, email, username, phone_number,
+              email_verified, email_verified_at)
+           VALUES ($1, $2, $3, $4, $5, $6, false, NULL)`,
+          [
+            userId,
+            currentApp.id,
+            input.name.trim(),
+            input.email.trim().toLowerCase(),
+            input.username?.trim().toLowerCase() ?? null,
+            input.phone?.trim() ?? null,
+          ],
         );
-        if (verified)
-          await tx.query(
-            `UPDATE identity.users SET email_verified = true, email_verified_at = COALESCE(email_verified_at, now()), updated_at = now() WHERE id = $1`,
-            [created.user.id],
-          );
+        await tx.query(
+          `INSERT INTO identity.accounts
+             (id, account_id, provider_id, user_id, password_hash)
+           VALUES ($1, $2, 'credential', $2, $3)`,
+          [randomUUID(), userId, passwordHash],
+        );
         await tx.query(
           `INSERT INTO identity.user_configs
              (id, user_id, creation_source, created_by_application_id,
               registration_cleanup_eligible)
            VALUES (gen_random_uuid(), $1, $2, $3, true)`,
-          [created.user.id, input.source, app[0].id],
+          [userId, input.source, currentApp.id],
         );
-        await tx.query(
-          `INSERT INTO identity.user_application_access (id, user_id, application_id, status, grant_source, email_verified_at)
-           VALUES (gen_random_uuid(), $1, $2, 'active', $3, CASE WHEN $4 THEN now() ELSE NULL END)`,
-          [
-            created.user.id,
-            app[0].id,
-            'registration',
-            verified,
-          ],
-        );
-        await this.auditLog.execute(tx, { applicationId: app[0].id, targetUserId: created.user.id, action: 'user.created', changes: { source: input.source } });
-        await this.publishEvent.execute(tx, { applicationId: app[0].id, eventType: 'user.created', aggregateType: 'user', aggregateId: created.user.id, payload: { userId: created.user.id, source: input.source } });
-        await this.publishEvent.execute(tx, { applicationId: app[0].id, eventType: 'user.app_access.granted', aggregateType: 'user', aggregateId: created.user.id, payload: { userId: created.user.id, source: input.source } });
+        await this.auditLog.execute(tx, { applicationId: currentApp.id, targetUserId: userId, action: 'user.created', changes: { source: input.source } });
+        await this.publishEvent.execute(tx, { applicationId: currentApp.id, eventType: 'user.created', aggregateType: 'user', aggregateId: userId, payload: { userId, source: input.source } });
         return Object.assign(new RegistrationResponseDto(), {
-          userId: created.user.id,
+          userId,
         });
       });
     } catch (error) {
       if (error instanceof ConflictException || isDuplicateIdentityError(error))
         throw new ConflictException(
-          'An account with this email address or username already exists.',
+          'An account with this email address or username already exists in this app.',
         );
-      throw new UnprocessableEntityException(
-        'We could not complete registration. Please check the details and try again.',
+      if (error instanceof HttpException) throw error;
+      throw new ServiceUnavailableException(
+        'Registration is temporarily unavailable. Please try again shortly.',
         { cause: error },
       );
     }
   }
 
-  async verifyEmail(input: {
-    userId: string;
-    verifiedEmail: string;
-    applicationId: string;
-  }): Promise<{ userId: string; appId: string; verifiedAt: Date }> {
-    const email = input.verifiedEmail.trim().toLowerCase();
-    const [verified] = await this.dataSource.transaction(async (tx) => {
-      const [user] = await tx.query(
-        `SELECT email::text AS email FROM identity.users
-         WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`,
-        [input.userId],
-      );
-      if (!user || user.email.trim().toLowerCase() !== email)
-        throw new ForbiddenException('No matching active account access was found.');
-      const [row] = await tx.query(
-        `UPDATE identity.user_application_access access
-         SET email_verified_at = COALESCE(access.email_verified_at, now())
-         WHERE access.user_id = $1 AND access.application_id = $2
-           AND access.status = 'active'
-         RETURNING access.user_id, access.application_id, access.email_verified_at`,
-        [input.userId, input.applicationId],
-      );
-      if (!row) throw new ForbiddenException('No matching active account access was found.');
-      await tx.query(
-        `UPDATE identity.users SET email_verified = true,
-           email_verified_at = COALESCE(email_verified_at, now()), updated_at = now()
-         WHERE id = $1`,
-        [input.userId],
-      );
-      return [row];
-    });
-    return {
-      userId: verified.user_id,
-      appId: verified.application_id,
-      verifiedAt: verified.email_verified_at,
-    };
-  }
 }

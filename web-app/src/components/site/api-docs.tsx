@@ -4,7 +4,7 @@ import { CopyCurlButton } from "@/components/site/copy-curl-button";
 
 export interface ApiEndpointProps {
   id: string;
-  method: "GET" | "POST" | "PUT" | "DELETE";
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   path: string;
   title: string;
   summary: string;
@@ -17,6 +17,7 @@ export interface ApiEndpointProps {
     description: string;
   }>;
   responseStatus: number;
+  responseMeaning?: string;
   response: string;
   errors: string[];
   rateLimit?: string;
@@ -34,6 +35,7 @@ export function ApiEndpoint({
   requestExample,
   requestFields,
   responseStatus,
+  responseMeaning,
   response,
   errors,
   rateLimit = "Shared default applies. See the API Reference overview.",
@@ -89,7 +91,10 @@ export function ApiEndpoint({
           ) : null}
         </div>
         <div className="min-w-0">
-          <h3 className="text-sm font-semibold text-foreground">Success · {responseStatus}</h3>
+          <h3 className="text-sm font-semibold text-foreground">Success response · HTTP {responseStatus}</h3>
+          {responseMeaning ? (
+            <p className="mt-2 text-sm leading-6 text-muted-foreground">{responseMeaning}</p>
+          ) : null}
           <pre className="mt-2 max-w-full overflow-hidden rounded-lg border border-border bg-background p-3 text-xs leading-6 text-muted-foreground whitespace-pre-wrap break-words sm:text-sm">
             <code>{response}</code>
           </pre>

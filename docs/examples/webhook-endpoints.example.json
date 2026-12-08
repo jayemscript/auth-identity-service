@@ -9,8 +9,9 @@
           "secretRef": "secret-manager://public-ecommerce-web/webhook-signing-key",
           "subscriptions": [
             "user.created",
-            "user.app_access.granted",
-            "user.app_access.revoked",
+            "user.email.verified",
+            "user.deleted",
+            "user.restored",
             "session.created",
             "session.revoked"
           ]

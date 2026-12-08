@@ -1,16 +1,19 @@
-# V1 registration and app access
+# Registration and app management
 
 ## Registration
 
-- `POST /v1/registration` creates the Better Auth identity and app grant atomically. It accepts `users:register` or `users:create`; the consuming backend handles its own RBAC decision.
-- `account.approval=auto_approve` allows login after creation without email proof. `email_verification` requires confirmation on the app grant before login. A consuming backend confirms ownership with `PUT /v1/registration/{userId}/email-verification` and a credential scoped `users:verify-email`. Verification is scoped to that app and requires an active grant and a normalized matching email. Inline `verifiedEmail` proof uses the same scope and checks.
-- Accounts created through this endpoint that have never signed in are soft-deleted after one year. Existing and CLI-seeded accounts are not eligible for this cleanup.
-- Registration and user bootstrap grant access only to the specified app slugs. Existing identities require an explicit grant for each additional app. Duplicate identity attempts return `409` and create no extra grant.
+POST /v1/registration creates a new account under the app selected by X-App-Id. The active credential for that app is required. Registration creates a globally unique user ID, app-local email/username, a separate password credential, and account settings. The account starts with unverified email and cannot sign in until its email-verification challenge is applied.
 
-## App access and credentials
+The same email and username can register in a second app. This creates a second identity; it does not attach another app to an existing identity. Duplicate email or username within one app returns a conflict. Inline verifiedEmail attestations are rejected.
 
-Each consuming backend should use an app-bound credential from `apps.application_credentials`, sent as `X-API-Key: <credential-id>.<secret>` with its `X-App-Id`. Store only a SHA-256 hash of the secret, return the value once at issuance, and check credential scopes in the API key guard. The shared `API_KEY` remains the `/health` key and is also accepted as a service-wide `/v1` fallback when paired with an active app slug; it bypasses per-credential scopes. `issue-app-credential` and `revoke-app-credential` remain supported developer commands. Credential scopes authorize calls to this identity service and do not represent business roles.
+PUT /v1/registration/{userId}/email-verification applies an action token obtained through the issue → verify → apply challenge flow. The user ID and app credential must match the account that issued the challenge.
 
-App records and app policies are deployment-owned. The three bootstrap commands separately register apps and starter credentials, add policies, and create users with explicit app grants. App names and slugs are unique; app records remain append-only. Policy values are catalog-validated and immutable after insertion.
+## App registration and keys
 
-`POST /v1/app-access/check` accepts a user ID from an authenticated backend and returns access for the calling app based on current account eligibility and grant state. The consumer handles authorization for its business actions. Unknown or disabled apps are rejected before the check.
+bootstrap_apps registers immutable app name, slug, and client type values and creates the first app key. Each app has one active key at a time. Run make issue-app-credential APP_SLUG=<slug> to atomically replace it; the command prints the new secret once. The deployment health key is not accepted on /v1.
+
+bootstrap_users may list multiple app slugs for one seed entry. It creates separate account rows and credentials in each listed app. Use separate seed entries if those local accounts need different passwords or account details. No per-app membership rows, policies, or credential scopes are created.
+
+## Security boundaries
+
+App ownership is enforced in identity queries and database constraints. Password reset, email and username changes, deletion, recovery, and session revocation affect only the app-local account. IP and email-domain security rules remain separate for each app. Business roles and permissions stay in each consuming app.

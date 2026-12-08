@@ -3,23 +3,20 @@ import { JwtService } from '@nestjs/jwt';
 import { DataSource } from 'typeorm';
 import { AuthTokenPairResponseDto } from '../dtos';
 import { signAccessToken } from '../../../common/security/sign-access-token';
-import { PolicyResolverService } from '../../policies';
-import { SessionIpBindingService } from './session-ip-binding.service';
 import { AuditLogService } from '../../security';
 import { PublishDomainEventService } from '../../events/services';
+import { unwrapQueryRows } from '../../../common/database';
 
 @Injectable()
 export class RefreshSessionService {
   constructor(
     private readonly jwt: JwtService,
     private readonly dataSource: DataSource,
-    private readonly policyResolver: PolicyResolverService,
-    private readonly ipBinding: SessionIpBindingService,
     private readonly auditLog: AuditLogService,
     private readonly publishEvent: PublishDomainEventService,
   ) {}
 
-  async execute(token: string, appSlug: string, requestIp?: string): Promise<AuthTokenPairResponseDto> {
+  async execute(token: string, appSlug: string, _requestIp?: string): Promise<AuthTokenPairResponseDto> {
     let claims: { sub: string; aud: string; sid: string; typ: string; generation?: number };
     try {
       claims = await this.jwt.verifyAsync(token, {
@@ -38,36 +35,32 @@ export class RefreshSessionService {
     const outcome = await this.dataSource.transaction(async (tx) => {
       await tx.query(`SELECT id FROM apps.applications WHERE slug = $1 FOR UPDATE`, [appSlug]);
       const [session] = await tx.query(
-        `SELECT s.refresh_generation AS generation, s.expires_at AS "idleExpiry", s.hard_expires_at AS "hardExpiry", s.ip_address,
-          g.email_verified_at,
+        `SELECT s.refresh_generation AS generation, s.expires_at AS "idleExpiry", s.hard_expires_at AS "hardExpiry",
+          CASE WHEN u.login_method = 'phone'
+            THEN u.login_phone_verified_at IS NOT NULL
+            ELSE u.email_verified_at IS NOT NULL END AS login_contact_verified,
           a.id AS application_id, a.slug FROM auth.sessions s
-         JOIN identity.users u ON u.id = s.user_id AND u.deleted_at IS NULL
+         JOIN identity.users u ON u.id = s.user_id AND u.application_id = s.application_id AND u.deleted_at IS NULL
          JOIN apps.applications a ON a.id = s.application_id
-         JOIN identity.user_application_access g ON g.user_id = s.user_id AND g.application_id = a.id AND g.status = 'active'
          JOIN identity.user_configs c ON c.user_id = s.user_id AND c.status = 'active'
          WHERE s.id = $1 AND s.user_id = $2 AND s.deleted_at IS NULL
            AND s.revoked_at IS NULL AND a.status = 'active'
            AND (NOT c.is_banned OR c.ban_expires_at <= now())
-         FOR UPDATE OF a, g, c, u, s`,
+         FOR UPDATE OF a, c, u, s`,
         [claims.sid, claims.sub],
       );
-      if (!session || session.slug !== claims.aud || new Date(session.idleExpiry) <= now || new Date(session.hardExpiry) <= now)
+      if (!session || !session.login_contact_verified || session.slug !== claims.aud || new Date(session.idleExpiry) <= now || new Date(session.hardExpiry) <= now)
         throw new UnauthorizedException('This refresh token is no longer valid. Please sign in again.');
 
-      const policy = await this.policyResolver.execute(tx, session.application_id);
-      if (policy['account.approval'] === 'email_verification' && !session.email_verified_at)
-        throw new UnauthorizedException('Verify your email address before signing in to this app.');
       if (claims.generation! > session.generation)
         throw new UnauthorizedException('This refresh token is no longer valid. Please sign in again.');
       if (claims.generation! < session.generation) {
-        if (policy['token.refresh_rotation'] !== 'rotate_with_reuse_detection')
-          throw new UnauthorizedException('This refresh token is no longer valid. Please sign in again.');
-        const revoked = await tx.query(
+        const revoked = unwrapQueryRows<{ id: string }>(await tx.query(
           `UPDATE auth.sessions SET revoked_at = now(), updated_at = now()
            WHERE id = $1 AND user_id = $2 AND application_id = $3
              AND deleted_at IS NULL AND revoked_at IS NULL RETURNING id`,
           [claims.sid, claims.sub, session.application_id],
-        );
+        ));
         if (revoked.length) {
           await this.auditLog.execute(tx, {
             applicationId: session.application_id,
@@ -86,25 +79,14 @@ export class RefreshSessionService {
         return { reused: true as const };
       }
 
-      const binding = await this.ipBinding.enforce(tx, {
-        sessionId: claims.sid,
-        userId: claims.sub,
-        applicationId: session.application_id,
-        storedIp: session.ip_address,
-        requestIp,
-        policy: policy['session.ip_binding'],
-      });
-      if (binding !== 'ok') return { binding };
-
-      const idleMinutes = Number(policy['session.idle_timeout_minutes']);
       const idleExpiry = new Date(Math.min(
-        idleMinutes === 0 ? new Date(session.hardExpiry).getTime() : now.getTime() + idleMinutes * 60_000,
+        now.getTime() + 7 * 24 * 60 * 60_000,
         new Date(session.hardExpiry).getTime(),
       ));
       const generation = session.generation + 1;
       const nowSeconds = Math.floor(now.getTime() / 1000);
       const refreshSeconds = Math.max(1, Math.floor((idleExpiry.getTime() - now.getTime()) / 1000));
-      const accessSeconds = Math.min(Number(process.env.JWT_ACCESS_EXPIRATION ?? 900), refreshSeconds);
+      const accessSeconds = Math.min(15 * 60, refreshSeconds);
       const base = { sub: claims.sub, aud: claims.aud, sid: claims.sid, iat: nowSeconds };
       const [accessToken, refreshToken] = await Promise.all([
         signAccessToken({ ...base, typ: 'access', exp: nowSeconds + accessSeconds, iss: 'auth-identity-service' }),
@@ -121,21 +103,17 @@ export class RefreshSessionService {
          WHERE id = $4 AND deleted_at IS NULL`,
         [generation, idleExpiry, now, claims.sid],
       );
-      return { reused: false as const, binding, idleExpiry, nowSeconds, accessSeconds, accessToken, refreshToken };
+      return { reused: false as const, idleExpiry, nowSeconds, accessSeconds, accessToken, refreshToken };
     });
 
-    if ('reused' in outcome && outcome.reused)
+    if (outcome.reused)
       throw new UnauthorizedException('This refresh token was already used. Please sign in again.');
-    if ('binding' in outcome && outcome.binding !== 'ok')
-      throw new UnauthorizedException('This session IP changed or could not be verified. Please sign in again.');
-    if ('reused' in outcome && !outcome.reused)
-      return Object.assign(new AuthTokenPairResponseDto(), {
-        sessionId: claims.sid,
-        accessToken: outcome.accessToken,
-        refreshToken: outcome.refreshToken,
-        accessTokenExpiresAt: new Date((outcome.nowSeconds + outcome.accessSeconds) * 1000).toISOString(),
-        refreshTokenExpiresAt: outcome.idleExpiry.toISOString(),
-      });
-    throw new UnauthorizedException('This session IP changed or could not be verified. Please sign in again.');
+    return Object.assign(new AuthTokenPairResponseDto(), {
+      sessionId: claims.sid,
+      accessToken: outcome.accessToken,
+      refreshToken: outcome.refreshToken,
+      accessTokenExpiresAt: new Date((outcome.nowSeconds + outcome.accessSeconds) * 1000).toISOString(),
+      refreshTokenExpiresAt: outcome.idleExpiry.toISOString(),
+    });
   }
 }

@@ -1,16 +1,16 @@
 # Registration
 
-`POST {{baseUrl}}/v1/registration` creates an identity and an active grant for the app identified by `X-App-Id`. The app credential must include either `users:register` or `users:create`. The shared `API_KEY` fallback is also accepted.
+Registration creates a new account owned by the app selected by X-App-Id. The same email and username may be used in other apps; those registrations create separate user IDs, password credentials, verification state, and sessions.
 
-`account.approval` is app-scoped and controls sign-in after registration. `auto_approve` permits login without email proof. `email_verification` allows account creation but blocks login in that app until its grant is verified. A consuming backend verifies ownership and submits confirmation with a credential scoped for `users:verify-email`.
+Every registration uses the app's active credential. Credentials have no operation scopes. The shared API_KEY is reserved for health checks and is rejected on /v1.
 
 ## Create an account
 
-`POST {{baseUrl}}/v1/registration`
+POST {{baseUrl}}/v1/registration
 
-Headers: `X-API-Key: {{apiKey}}`, `X-App-Id: {{appSlug}}`, `Content-Type: application/json`.
+Headers: X-API-Key: {{apiKey}}, X-App-Id: {{appSlug}}, Content-Type: application/json.
 
-```json
+~~~json
 {
   "name": "Alex Rivera",
   "email": "alex@example.com",
@@ -18,39 +18,83 @@ Headers: `X-API-Key: {{apiKey}}`, `X-App-Id: {{appSlug}}`, `Content-Type: applic
   "password": "ChangeMe123!",
   "phone": "+15551234567"
 }
-```
+~~~
 
-`username`, `phone`, and `verifiedEmail` are optional; password length is 8–128 characters. Registration succeeds without email proof and creates an unverified user grant. If the backend has already verified the address and includes `verifiedEmail`, its credential also needs `users:verify-email`; the normalized address must match the submitted email. Otherwise confirm verification after registration using the route below. A proof supplied for one app does not verify the user’s grants in other apps.
+username and phone are optional. Password length is 8–128 characters. A successful response returns the new app-local userId. The new account starts with an unverified email and cannot create a session until the email-verification challenge is applied.
 
-App-scoped registration IP and email-domain rules are checked before an account is created. A denied network returns `403 Forbidden` with code `IP_RULE_DENIED`. A denied email domain returns `403 Forbidden` with code `EMAIL_DOMAIN_RULE_DENIED`.
+Each app's IP and email-domain security rules are checked before account creation. A denied network returns 403 with code IP_RULE_DENIED. A denied email domain returns 403 with code EMAIL_DOMAIN_RULE_DENIED.
 
-Example response:
-
-```json
+~~~json
 {
   "message": "Your account was created.",
-  "data": { "userId": "f3e9c2f0-7f6d-4db5-ae3d-31ce9bd83b5a" }
+  "data": { "userId": "<app-local-user-id>" }
 }
-```
+~~~
 
-For apps using `email_verification`, sign-in remains blocked until that app’s grant is confirmed, even though registration succeeded.
+## Verify the account email
 
-If the backend has already verified the address, it may include `verifiedEmail`. Its credential must also include `users:verify-email`, and the normalized address must match the submitted email. Otherwise confirm verification after registration using the route below. A proof supplied for one app does not verify the user’s grants in other apps.
+Use the app-local user ID returned by registration:
 
-App-scoped registration IP and email-domain rules are checked before an account is created. A denied network or email domain returns `403 Forbidden` with the matching rule code.
+1. POST /v1/challenges/email-verification with { "userId": "<app-local-user-id>", "method": "otp" }.
+2. Copy the proof from the 202 issue response. No email sender or callback is part of this API.
+3. POST /v1/challenges/email-verification/{challengeId}/verify with { "proof": "<proof>" }.
+4. PUT {{baseUrl}}/v1/registration/{{userId}}/email-verification with the returned challengeId and actionToken.
 
-## Confirm email ownership
-
-`PUT {{baseUrl}}/v1/registration/{{userId}}/email-verification`
-
-Headers: `X-API-Key: {{apiKey}}`, `X-App-Id: {{appSlug}}`, `Content-Type: application/json`.
-
-The credential must include `users:verify-email`. The backend sends the account email after verifying ownership:
-
-```json
+~~~json
 {
-  "verifiedEmail": "alex@example.com"
+  "challengeId": "<challenge-id>",
+  "actionToken": "<action-token>"
 }
-```
+~~~
 
-The normalized email must match the user and the user must have an active grant in this app. Repeating the confirmation is safe and keeps the original verification timestamp. Confirmation in another app does not unlock this app’s grant.
+The issue call returns the proof to the authenticated caller. The verify call returns an action token but does not change the account. The PUT marks only this app-owned user's email as verified. A valid app credential must be used for all calls; there is no external verifiedEmail attestation path.
+
+An invalid, expired, wrong-app, wrong-user, or replayed action token returns a generic 400 response. The user must request a new challenge if verification was uncertain or the action token expired.
+
+## Register with a phone number
+
+Phone registration creates the account only after the user proves control of the phone. The identity service does not send SMS: the trusted app backend delivers the returned code through its own SMS provider. Phone signup can omit email. If the app collects an email separately, it does not become the phone account's sign-in identifier automatically.
+
+### 1. Request an SMS code
+
+`POST {{baseUrl}}/v1/registration/phone/issue` with the app's active credential:
+
+~~~json
+{ "phoneNumber": "+6591234567" }
+~~~
+
+The phone must use E.164 format. The service returns HTTP `202` with `challengeId`, `expiresAt`, `proof`, and `recipientPhone`. Keep the response on the trusted app backend: it passes the challenge ID to the client and delivers the six-digit `proof` through its SMS provider. Codes expire after five minutes, allow five attempts, and a resend replaces the previous code for that app and phone. Issuance is limited to five per app and phone and 30 per app and source IP per minute. Throttled responses include `Retry-After`.
+
+~~~bash
+curl --request POST '{{baseUrl}}/v1/registration/phone/issue' \
+  --header 'X-App-Id: {{appSlug}}' \
+  --header 'X-API-Key: {{apiKey}}' \
+  --header 'Content-Type: application/json' \
+  --data '{"phoneNumber":"+6591234567"}'
+~~~
+
+### 2. Verify the code and create the account
+
+`POST {{baseUrl}}/v1/registration/phone/complete` with the same app credential. In Postman, copy `data.challengeId` to `challengeId` and `data.proof` to `code`:
+
+~~~json
+{
+  "challengeId": "{{challengeId}}",
+  "code": "{{proof}}",
+  "name": "Alex Rivera",
+  "password": "ChangeMe123!",
+  "username": "alex.rivera"
+}
+~~~
+
+`username` is optional. The service atomically consumes the code and creates the app-local account, password credential, audit record, and `user.created` event. A successful HTTP `201` response returns the new `userId`. Invalid or already-used codes return `400`. A valid code for a phone or username that is already in use in this app returns `409`; the same phone number can be registered in another app.
+
+~~~bash
+curl --request POST '{{baseUrl}}/v1/registration/phone/complete' \
+  --header 'X-App-Id: {{appSlug}}' \
+  --header 'X-API-Key: {{apiKey}}' \
+  --header 'Content-Type: application/json' \
+  --data '{"challengeId":"{{challengeId}}","code":"{{proof}}","name":"Alex Rivera","password":"ChangeMe123!","username":"alex.rivera"}'
+~~~
+
+Use the phone number and password at `POST /v1/auth/login`. The email-based device-verification flow is for email-login accounts. Enrolled MFA still applies to phone accounts. SMS MFA uses its own phone field and does not change the login phone. Phone changes, password reset, account unlock, deletion, and recovery for phone-only accounts are not part of this release.

@@ -1,33 +1,44 @@
 # Bootstrap examples
 
-Bootstrap is split into three commands so apps, app policies, and users can be managed independently. The sample user records use `example.com` addresses and are for local development.
+Register apps and app-local user accounts with two commands. There is no policy seed or credential-scope configuration.
 
-1. Copy `.env.example` to `.env`, set the database connection, and generate the required service secrets.
-2. Set `BETTER_AUTH_URL` to the service URL.
-3. Put a generated password in each user’s `password` field. Keep real passwords in a private local seed file and out of version control.
-4. Apply migrations to a fresh database.
-5. Run the commands from the repository root:
+1. Copy .env.example to .env, set the database connection and required secrets. Challenge flows use CHALLENGE_SECRET, a random secret of at least 32 characters.
+2. Set BETTER_AUTH_URL to the identity service URL.
+3. Put generated passwords in a private seed file and keep real credentials out of version control.
+4. Apply the two migration baselines to a fresh database.
+5. Run these commands from the repository root:
 
-```sh
+~~~sh
 make bootstrap_apps SEED_FILE=docs/examples/bootstrap.apps.example.json
-make bootstrap_apps_policies SEED_FILE=docs/examples/bootstrap.apps-policies.example.json
 make bootstrap_users SEED_FILE=docs/examples/bootstrap.users.example.json
-```
+~~~
 
-`bootstrap_apps` accepts an array of `{ "name", "clientType", "slug" }` objects. Names and slugs are unique. It creates each app and a starter API credential in one transaction, then prints the app slug and one-time `id.secret`. Save each credential in a private backend secret store. An identical rerun leaves the existing app and credential intact.
+## Apps and app credentials
 
-`bootstrap_apps_policies` accepts `{ "app_name", "app_slug", "policy" }` entries. Each app name and slug must identify the same registered app. `policy` is an array of `{ "key", "value" }` records. It inserts new policy keys, accepts identical reruns, and rejects conflicting values.
+bootstrap_apps accepts entries with name, clientType, and slug. It creates each app and its first API credential in one transaction, then prints the one-time credential value in id.secret form. Store it in the app backend's private configuration.
 
-`bootstrap_users` accepts `{ "name", "email", "username", "password", "appsSlugs" }` entries. It creates the Better Auth user and password credential, and grants access only to the listed registered apps. Passwords must be at least eight characters. An empty `appsSlugs` array is valid. Reruns recognize the same seeded identity and add missing grants without resetting passwords or restoring revoked grants.
+Every API call uses that app's slug in X-App-Id and its active credential in X-API-Key. An app key works only for its own app. The shared service key is reserved for health checks and is rejected on /v1.
 
-Existing seeds may keep the `passwordSecret` field temporarily; its value is treated as the literal password and is never looked up as an environment variable. Use `password` in new seed files.
+Each app has one active key. Rotate it with:
 
-App policy examples configure app behavior such as session limits and `account.approval`. Account creation requires a credential with `users:register` or `users:create`. `account.approval=email_verification` allows registration while requiring the consuming app to confirm ownership through the scoped email-verification route before sign-in.
+~~~sh
+make issue-app-credential APP_SLUG=internal-admin
+~~~
 
-Issue another credential when a consuming backend needs additional scopes:
+The command replaces the active key in one transaction and prints the new secret once. The old key stops working when the transaction commits.
 
-```sh
-make issue-app-credential APP_SLUG=public-ecommerce-web CREDENTIAL_NAME=customer-backend SCOPES=users:create,users:verify-email
-```
+## App-local users
 
-Credentials are shown once. Use `make revoke-app-credential` with the app slug and credential ID to revoke an active credential.
+bootstrap_users accepts entries with name, email, username, password, and appsSlugs. It creates a separate user ID, password credential, and account configuration for every listed app. The same email and username may therefore be used once in each app with separate passwords.
+
+If the accounts need different passwords, add separate seed entries with the same email and username but different app slugs and passwords. Passwords must have at least eight characters. Rerunning the command recognizes an existing matching app-local account; it does not reset its password.
+
+Bootstrap-created users start with unverified email. Every account must complete the app's email-verification challenge before it can sign in. This is the same issue → verify → apply REST flow that Postman can run. The issue response returns the proof to the trusted caller; this service has no SMTP, SMS, link builder, or message delivery module.
+
+## Security rules and Postman
+
+Per-app IP rules and email-domain rules remain separate security controls. Provision them with the security-rules command and its JSON input; these rules are not account policies.
+
+Import [the S01 Postman collection](../../postman/S01-app-local-challenges.postman_collection.json) to register and verify app-local users, run the challenge flows, and test wrong-app credentials, replay, expiry, and cross-app isolation. No bootstrap user command, BFF, client framework, email provider, callback receiver, or test-only API is required for the API walkthrough.
+
+The examples use generic accounts and are for local development only.

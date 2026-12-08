@@ -26,7 +26,7 @@ const faqs = [
   },
   {
     question: "Can multiple apps use the same service?",
-    answer: "Yes. Register each app separately. Each app has its own credential, user grants, and app-specific policies such as its email-verification requirement.",
+    answer: "Yes. Each app has its own key and independent accounts. The same person can register the same email and username in two apps, but each registration has a separate account, password, verification state, and sessions.",
   },
   {
     question: "Can I try the API without building a BFF first?",
@@ -34,7 +34,7 @@ const faqs = [
   },
   {
     question: "Does the service send verification email or messages?",
-    answer: "No. It does not include an email or messaging service. A consuming app can handle its own verification flow and confirm matching email proof through the scoped API route.",
+    answer: "No. It does not include an email or messaging service. The challenge API returns an OTP or token to the trusted caller, which can deliver it. You can also use Postman to test the full issue, verify, and apply flow.",
   },
   {
     question: "Is the project production-ready?",

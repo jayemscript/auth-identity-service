@@ -1,0 +1,13 @@
+{
+  "moduleFileExtensions": ["js", "json", "ts"],
+  "rootDir": "..",
+  "roots": ["<rootDir>/test/unit"],
+  "testMatch": ["**/*.spec.ts"],
+  "moduleNameMapper": {
+    "^@better-auth/utils/otp$": "<rootDir>/test/unit/mfa/better-auth-otp.mock.ts"
+  },
+  "transform": {
+    "^.+\\.(t|j)s$": "ts-jest"
+  },
+  "testEnvironment": "node"
+}

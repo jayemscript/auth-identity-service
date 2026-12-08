@@ -5,5 +5,5 @@ export class ErrorResponseDto {
   error?: string;
   timestamp!: string;
   path?: string;
-  details?: Record<string, any>;
+  details?: Record<string, unknown>;
 }

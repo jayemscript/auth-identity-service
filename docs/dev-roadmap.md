@@ -1,6 +1,6 @@
 # Identity Service: Development Roadmap
 
-> This roadmap predates the current app-owned policy and scoped credential design. Its SuperAdmin, project-settings, admin-dashboard, and messaging/email-delivery tasks are historical proposals and are not current implementation goals. Consuming apps handle their own email delivery. See `docs/plans/` and the repository README for current behavior.
+> Historical roadmap only. Its SuperAdmin, project-settings, policy/scope, admin-dashboard, SMTP, and messaging tasks do not describe the current service. Accounts are app-local, app credentials have no operation scopes, and the identity service has no messaging module. See `docs/plans/` and the web-app API docs for current behavior.
 
 Build in small phases. Each phase ends with a gate: every test passes and every verify item is checked before the next phase starts. Estimates assume one developer working full time.
 
@@ -269,7 +269,7 @@ Build:
 - [ ] Migrations: `events.domain_events`, `webhook_endpoints`, `webhook_deliveries`
 - [ ] Outbox writes in the same transaction as each change
 - [ ] Dispatcher with signed requests (HMAC), retries with backoff, dead state
-- [ ] Event catalog from the design doc implemented
+- [ ] Supported event names maintained in the TypeScript constant
 - [ ] Auto-disable failing endpoints
 
 Test:

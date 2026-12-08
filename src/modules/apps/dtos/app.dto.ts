@@ -4,8 +4,6 @@ export class ApplicationResponseDto {
   name!: string;
   clientType!: string;
   status!: string;
-  policy!: Record<string, unknown>;
-  effectivePolicy!: Record<string, unknown>;
   createdAt!: Date;
   updatedAt!: Date;
 }

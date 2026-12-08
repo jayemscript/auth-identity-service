@@ -14,7 +14,6 @@ describe('domain events and webhook outbox', () => {
   const config = readE2EConfig();
   const subscriptions = [
     'user.created',
-    'user.app_access.granted',
     'session.created',
   ];
   let applicationId: string;
@@ -67,9 +66,7 @@ describe('domain events and webhook outbox', () => {
       );
       return result.rows;
     });
-    expect(registeredEvents.map(({ event_type }) => event_type).sort()).toEqual(
-      ['user.app_access.granted', 'user.created'],
-    );
+    expect(registeredEvents.map(({ event_type }) => event_type)).toEqual(['user.created']);
     expect(registeredEvents.every(({ payload }) => payload.userId === userId)).toBe(true);
     expect(
       await withDatabase(async (client) => {
@@ -81,7 +78,7 @@ describe('domain events and webhook outbox', () => {
         );
         return result.rows[0].count;
       }),
-    ).toBe(2);
+    ).toBe(1);
 
     const deviceId = randomBytes(18).toString('base64url');
     const firstLogin = await api()
@@ -150,23 +147,4 @@ describe('domain events and webhook outbox', () => {
     expect(crossAppDeliveries).toBe(0);
   });
 
-  it('rejects subscription names outside the event catalog', async () => {
-    await withDatabase(async (client) => {
-      await client.query('BEGIN');
-      await client.query('SAVEPOINT invalid_subscription');
-      try {
-        await expect(
-          client.query(
-            `INSERT INTO events.webhook_endpoints
-               (application_id, endpoint_key, url, event_types, secret_reference)
-             VALUES ($1, $2, 'https://invalid.example.test/hook', ARRAY['user.created.custom'], 'e2e-secret-reference')`,
-            [applicationId, `invalid-${config.runTag}`],
-          ),
-        ).rejects.toThrow(/unsupported event type/i);
-      } finally {
-        await client.query('ROLLBACK TO SAVEPOINT invalid_subscription');
-        await client.query('COMMIT');
-      }
-    });
-  });
 });
