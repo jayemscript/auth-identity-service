@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { ApiEndpoint, ApiModulePagination } from "@/components/site/api-docs";
-import { Callout, CodeBlock, DocSection, DocsPage } from "@/components/site/docs-layout";
+import { CodeBlock, DocSection, DocsPage } from "@/components/site/docs-layout";
 
 export const metadata: Metadata = {
   title: "Sign in with MFA · API Reference",
@@ -10,12 +10,32 @@ export const metadata: Metadata = {
 };
 
 const headers = "--header 'X-App-Id: your-app-slug' --header 'X-API-Key: your-credential-id.your-secret' --header 'Content-Type: application/json'";
+const completionAuthorization = "Use the same active app credential as primary sign-in. No user access token is needed. If primary sign-in included deviceId, send that same value here.";
+const completionRateLimit = "Five MFA verification attempts per app account each minute. Follow Retry-After when limited.";
+const completionErrors = [
+  "400 · The factor proof or pending sign-in is invalid, expired, exhausted, or already used.",
+  "401 · The pending account is locked or no longer eligible.",
+  "403 · The app or source IP does not have access.",
+  "409 · Account state changed. Start a new sign-in.",
+  "429 · Too many verification attempts. Follow Retry-After.",
+  "503 · Sign-in is temporarily unavailable.",
+];
+const completionResponse = `{
+  "message": "Welcome, Sam! You are signed in.",
+  "data": {
+    "sessionId": "session-id",
+    "accessToken": "<access-token>",
+    "refreshToken": "<refresh-token>",
+    "accessTokenExpiresAt": "<ISO date-time>",
+    "refreshTokenExpiresAt": "<ISO date-time>"
+  }
+}`;
 
 export default function MfaSignInPage() {
   return (
     <DocsPage
       title="Sign in with MFA"
-      description="After primary sign-in succeeds, finish with the account’s active factor or a saved backup code."
+      description="After primary sign-in succeeds, choose any enrolled MFA method or a saved backup code."
     >
       <div className="space-y-5">
         <DocSection title="Start sign-in">
@@ -26,50 +46,163 @@ export default function MfaSignInPage() {
     "code": "MFA_REQUIRED",
     "pendingToken": "replace-with-pending-token",
     "expiresAt": "<ISO date-time>",
-            "methods": ["totp", "backup-code"]
+    "methods": ["totp", "sms", "passkey", "backup-code"]
   }
 }`}</CodeBlock>
-          <p><code>methods</code> contains the account’s active factor (<code>totp</code>, <code>sms</code>, or <code>passkey</code>) and <code>backup-code</code>. The service creates the session only after MFA succeeds. Keep <code>pendingToken</code> private and use it only in the next request.</p>
+          <p><code>methods</code> lists every enrolled factor (<code>totp</code>, <code>sms</code>, and/or <code>passkey</code>) and includes <code>backup-code</code> while an unused code remains. Choose one method for this sign-in. The same pending token can be used with another listed method if needed. The service creates the session only after proof succeeds.</p>
+          <p>The URL selects the factor. The former shared <code>POST /v1/auth/mfa/complete</code> route has been removed, and completion requests do not include a <code>method</code> field.</p>
         </DocSection>
 
         <ApiEndpoint
-          id="mfa-complete"
+          id="mfa-complete-totp"
           method="POST"
-          path="/v1/auth/mfa/complete"
-          title="Finish sign-in"
-          summary="Submit the pending token and a proof for the enrolled method. TOTP and backup codes are single-use; SMS codes and passkey ceremonies are also consumed once."
-          authorization="Use the same active app credential. You do not need a user access token to finish sign-in."
-          request="Use method totp with a six-digit string, backup-code with an unused recovery code, sms with the challengeId and six-digit code, or passkey with its ceremonyId and assertion. If the primary request included deviceId, send that same value here."
+          path="/v1/auth/mfa/complete/totp"
+          title="Complete sign-in with 2FA authenticator code (TOTP)"
+          summary="Use this when the active MFA method is an authenticator app. Submit its current six-digit code."
+          authorization={completionAuthorization}
           requestExample={`{
   "pendingToken": "replace-with-pending-token",
-  "method": "totp",
   "code": "123456"
 }`}
           responseStatus={201}
-          responseMeaning="The service created the session. Save the access token, refresh token, and session ID. Refreshing this session continues the original sign-in."
-          response={`{
-  "message": "Welcome, Sam! You are signed in.",
-  "data": {
-    "sessionId": "session-id",
-    "accessToken": "<access-token>",
-    "refreshToken": "<refresh-token>",
-    "accessTokenExpiresAt": "<ISO date-time>",
-    "refreshTokenExpiresAt": "<ISO date-time>"
-  }
-}`}
-          errors={["400 · The factor proof or pending sign-in is invalid, expired, exhausted, or already used.", "401 · The pending account is locked or no longer eligible.", "403 · The app or source IP does not have access.", "409 · Account state changed. Start a new sign-in.", "429 · Too many requests. Follow Retry-After.", "503 · Sign-in is temporarily unavailable."]}
-          curl={`curl --request POST 'http://localhost:7000/v1/auth/mfa/complete' \\
+          responseMeaning="The code is accepted once and the service creates a session. Save the returned session ID and token pair."
+          response={completionResponse}
+          errors={completionErrors}
+          rateLimit={completionRateLimit}
+          curl={`curl --request POST 'http://localhost:7000/v1/auth/mfa/complete/totp' \\
   ${headers} \\
-  --data '{"pendingToken":"replace-with-pending-token","method":"totp","code":"123456"}'`}
+  --data '{"pendingToken":"replace-with-pending-token","code":"123456"}'`}
         />
 
-        <Callout title="Use a backup code when the authenticator is unavailable">
-          <p>Send the pending token to the same completion endpoint with <code>method</code> set to <code>backup-code</code>. Each successful use consumes that backup code. You can <Link className="underline underline-offset-4" href="/docs/api/challenges/mfa-management">replace the set from account settings</Link> when needed.</p>
-        </Callout>
+        <ApiEndpoint
+          id="mfa-sms-issue"
+          method="POST"
+          path="/v1/auth/mfa/sms/issue"
+          title="Issue an SMS sign-in code"
+          summary="Request a short-lived code for the verified phone after primary sign-in returns MFA_REQUIRED."
+          authorization="Use the same active app credential. No user access token is needed."
+          requestExample={'{ "pendingToken": "replace-with-pending-token" }'}
+          responseStatus={202}
+          responseMeaning="Deliver data.proof to data.recipientPhone through your app’s SMS provider. Copy challengeId and proof into the SMS completion request below."
+          response={`{
+  "message": "Phone code issued. Deliver it to the verified phone, then complete MFA.",
+  "data": {
+    "challengeId": "replace-with-challenge-id",
+    "method": "sms",
+    "expiresAt": "<ISO date-time>",
+    "proof": "123456",
+    "recipientPhone": "+15550123456"
+  }
+}`}
+          errors={["400 · The pending sign-in is invalid, expired, exhausted, or has no verified phone factor.", "429 · Too many SMS codes were requested. Follow Retry-After.", "503 · Phone challenge storage is unavailable."]}
+          rateLimit="Five SMS code requests per app account each minute. Follow Retry-After when limited."
+          curl={`curl --request POST 'http://localhost:7000/v1/auth/mfa/sms/issue' \\
+  ${headers} \\
+  --data '{"pendingToken":"replace-with-pending-token"}'`}
+        />
 
-        <Callout title="SMS and passkey sign-in">
-          <p>For SMS, issue a code to the verified phone using <Link className="underline underline-offset-4" href="/docs/api/challenges/sms-mfa">the SMS MFA page</Link>. For a passkey, request assertion options on <Link className="underline underline-offset-4" href="/docs/api/challenges/passkeys">the passkeys page</Link>. Both methods finish through this same endpoint with their method-specific fields.</p>
-        </Callout>
+        <ApiEndpoint
+          id="mfa-complete-sms"
+          method="POST"
+          path="/v1/auth/mfa/complete/sms"
+          title="Complete sign-in with an SMS code"
+          summary="Submit the challenge ID and code from the SMS issue response. The issue response’s proof value goes in code."
+          authorization={completionAuthorization}
+          requestExample={`{
+  "pendingToken": "replace-with-pending-token",
+  "challengeId": "replace-with-challenge-id",
+  "code": "replace-with-proof"
+}`}
+          responseStatus={201}
+          responseMeaning="A valid code is consumed once. The service then creates a session and returns its token pair."
+          response={completionResponse}
+          errors={completionErrors}
+          rateLimit={completionRateLimit}
+          curl={`curl --request POST 'http://localhost:7000/v1/auth/mfa/complete/sms' \\
+  ${headers} \\
+  --data '{"pendingToken":"replace-with-pending-token","challengeId":"replace-with-challenge-id","code":"replace-with-proof"}'`}
+        />
+
+        <ApiEndpoint
+          id="mfa-complete-backup-code"
+          method="POST"
+          path="/v1/auth/mfa/complete/backup-code"
+          title="Complete sign-in with a backup code"
+          summary="Use an unused backup code if the authenticator or verified phone is unavailable. Each code works once."
+          authorization={completionAuthorization}
+          requestExample={`{
+  "pendingToken": "replace-with-pending-token",
+  "code": "replace-with-unused-backup-code"
+}`}
+          responseStatus={201}
+          responseMeaning="A valid backup code is consumed once. The service then creates a session and returns its token pair."
+          response={completionResponse}
+          errors={completionErrors}
+          rateLimit={completionRateLimit}
+          curl={`curl --request POST 'http://localhost:7000/v1/auth/mfa/complete/backup-code' \\
+  ${headers} \\
+  --data '{"pendingToken":"replace-with-pending-token","code":"replace-with-unused-backup-code"}'`}
+        />
+
+        <ApiEndpoint
+          id="mfa-passkey-options"
+          method="POST"
+          path="/v1/auth/mfa/passkey/options"
+          title="Request passkey sign-in options"
+          summary="Start a browser WebAuthn assertion for the pending MFA sign-in."
+          authorization="Use the same active app credential. No user access token is needed."
+          requestExample={'{ "pendingToken": "replace-with-pending-token" }'}
+          responseStatus={200}
+          responseMeaning="Pass data.options to the browser’s WebAuthn authentication API, then send the returned assertion and ceremonyId to the completion endpoint."
+          response={`{
+  "message": "Use these WebAuthn request options, then submit the assertion to the MFA completion route.",
+  "data": {
+    "ceremonyId": "replace-with-ceremony-id",
+    "expiresAt": "<ISO date-time>",
+    "options": { "challenge": "<challenge>", "rpId": "merchant.example.test", "allowCredentials": [] }
+  }
+}`}
+          errors={["400 · The pending sign-in is invalid or has no active passkey factor.", "503 · Passkey configuration or storage is unavailable."]}
+          curl={`curl --request POST 'http://localhost:7000/v1/auth/mfa/passkey/options' \\
+  ${headers} \\
+  --data '{"pendingToken":"replace-with-pending-token"}'`}
+        />
+
+        <ApiEndpoint
+          id="mfa-complete-passkey"
+          method="POST"
+          path="/v1/auth/mfa/complete/passkey"
+          title="Complete sign-in with a passkey"
+          summary="Submit the assertion generated by the browser for the ceremony started above."
+          authorization={completionAuthorization}
+          request="Replace each assertion placeholder with the actual response from the browser’s WebAuthn authentication API. A placeholder assertion cannot succeed."
+          requestExample={`{
+  "pendingToken": "replace-with-pending-token",
+  "ceremonyId": "replace-with-ceremony-id",
+  "assertion": {
+    "id": "<browser-generated credential ID>",
+    "rawId": "<browser-generated credential ID>",
+    "type": "public-key",
+    "response": {
+      "authenticatorData": "<browser-generated value>",
+      "clientDataJSON": "<browser-generated value>",
+      "signature": "<browser-generated value>"
+    }
+  }
+}`}
+          responseStatus={201}
+          responseMeaning="A verified assertion is consumed once. The service then creates a session and returns its token pair."
+          response={completionResponse}
+          errors={completionErrors}
+          rateLimit={completionRateLimit}
+          curl={`curl --request POST 'http://localhost:7000/v1/auth/mfa/complete/passkey' \\
+  ${headers} \\
+  --data '{"pendingToken":"replace-with-pending-token","ceremonyId":"replace-with-ceremony-id","assertion":{"id":"<browser-generated credential ID>","rawId":"<browser-generated credential ID>","type":"public-key","response":{"authenticatorData":"<browser-generated value>","clientDataJSON":"<browser-generated value>","signature":"<browser-generated value>"}}}'`}
+        />
+
+        <DocSection title="Passkey testing note">
+          <p>A successful passkey assertion needs a browser or virtual authenticator; Postman can send the request but cannot create the assertion. See the <Link className="underline underline-offset-4" href="/docs/api/challenges/passkeys">Passkeys guide</Link> for registration, browser options, and ceremony details. You can <Link className="underline underline-offset-4" href="/docs/api/challenges/mfa-management">regenerate backup codes</Link> from account settings.</p>
+        </DocSection>
 
         <ApiModulePagination
           previous={{ title: "Set up passkeys", href: "/docs/api/challenges/passkeys" }}

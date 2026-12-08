@@ -55,9 +55,12 @@ export class MfaPhoneManagementController {
   ) {
     response.setHeader('Cache-Control', 'no-store');
     try {
+      const result = await this.phones.confirmEnrollment({ ...this.identity(request), ...body });
       return successResponse(
-        'SMS MFA is enabled. Save these backup codes now; they will not be shown again.',
-        await this.phones.confirmEnrollment({ ...this.identity(request), ...body }),
+        result.backupCodes.length
+          ? 'SMS MFA is enabled. Save these backup codes now; they will not be shown again.'
+          : 'SMS MFA is enabled. Your existing backup codes are unchanged.',
+        result,
       );
     } catch (error) {
       setMfaRetryAfterHeader(error, response);

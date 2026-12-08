@@ -10,12 +10,22 @@ export const metadata: Metadata = {
 
 const userHeaders = "--header 'X-App-Id: your-app-slug' --header 'X-API-Key: your-credential-id.your-secret' --header 'Authorization: Bearer your-access-token' --header 'Content-Type: application/json'";
 const appHeaders = "--header 'X-App-Id: your-app-slug' --header 'X-API-Key: your-credential-id.your-secret' --header 'Content-Type: application/json'";
+const sessionResponse = `{
+  "message": "Welcome, Sam! You are signed in.",
+  "data": {
+    "sessionId": "session-id",
+    "accessToken": "<access-token>",
+    "refreshToken": "<refresh-token>",
+    "accessTokenExpiresAt": "<ISO date-time>",
+    "refreshTokenExpiresAt": "<ISO date-time>"
+  }
+}`;
 
 export default function SmsMfaPage() {
   return (
     <DocsPage
       title="SMS MFA"
-      description="Verify a phone number, activate SMS as the account’s one MFA method, then send sign-in codes through your own app backend."
+      description="Verify a phone number, add SMS as an MFA method, then send sign-in codes through your own app backend."
     >
       <div className="space-y-5">
         <Callout title="Your app delivers the code">
@@ -56,14 +66,14 @@ export default function SmsMfaPage() {
           method="POST"
           path="/v1/mfa/sms/confirm"
           title="Confirm phone ownership"
-          summary="Submit the code delivered to the requested phone. A successful confirmation makes SMS the active MFA method."
+          summary="Submit the code delivered to the requested phone. A successful confirmation adds SMS alongside any other enrolled MFA methods."
           authorization="The same app credential and user session used to issue the enrollment code."
           requestExample={`{
   "enrollmentId": "replace-with-enrollment-id",
   "code": "123456"
 }`}
           responseStatus={200}
-          responseMeaning="Save the returned recovery codes now. Enabling the factor revokes existing sessions, so the user must sign in again."
+          responseMeaning="On the first MFA enrollment, save the returned recovery codes. When adding SMS to an account that already has an MFA method, backupCodes is empty and the existing codes stay valid. Factor changes revoke sessions, so sign in again."
           response={`{
   "message": "SMS MFA is enabled. Save these backup codes now; they will not be shown again.",
   "data": {
@@ -86,7 +96,7 @@ export default function SmsMfaPage() {
           authorization="The same app credential used for primary sign-in. No user session is required."
           requestExample={'{ "pendingToken": "replace-with-pending-token" }'}
           responseStatus={202}
-          responseMeaning="Send proof to recipientPhone. Use the returned challengeId, proof, and method sms with the pending token at POST /v1/auth/mfa/complete."
+          responseMeaning="Send proof to recipientPhone. Copy challengeId and put the returned proof in code in the SMS completion request below."
           response={`{
   "message": "Phone code issued. Deliver it to the verified phone, then complete MFA.",
   "data": {
@@ -101,6 +111,28 @@ export default function SmsMfaPage() {
           curl={`curl --request POST 'http://localhost:7000/v1/auth/mfa/sms/issue' \\
   ${appHeaders} \\
   --data '{"pendingToken":"replace-with-pending-token"}'`}
+        />
+
+        <ApiEndpoint
+          id="sms-mfa-complete-signin"
+          method="POST"
+          path="/v1/auth/mfa/complete/sms"
+          title="Complete sign-in with the SMS code"
+          summary="Submit the challenge ID and proof returned by the SMS issue request. The URL selects SMS, so do not include a method field."
+          authorization="Use the same active app credential as primary sign-in. No user access token is needed. If primary sign-in included deviceId, send that same value here."
+          requestExample={`{
+  "pendingToken": "replace-with-pending-token",
+  "challengeId": "replace-with-challenge-id",
+  "code": "123456"
+}`}
+          responseStatus={201}
+          responseMeaning="A valid SMS code is consumed once. The service then creates a session and returns its token pair."
+          response={sessionResponse}
+          errors={["400 · The code, challenge, or pending sign-in is invalid, expired, exhausted, or already used.", "401 · The pending account is locked or no longer eligible.", "403 · The app or source IP does not have access.", "409 · Account state changed. Start a new sign-in.", "429 · Too many MFA attempts. Follow Retry-After.", "503 · Sign-in is temporarily unavailable."]}
+          rateLimit="Five MFA verification attempts per app account each minute. Follow Retry-After when limited."
+          curl={`curl --request POST 'http://localhost:7000/v1/auth/mfa/complete/sms' \\
+  ${appHeaders} \\
+  --data '{"pendingToken":"replace-with-pending-token","challengeId":"replace-with-challenge-id","code":"123456"}'`}
         />
 
         <ApiModulePagination

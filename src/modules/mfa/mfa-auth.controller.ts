@@ -14,11 +14,25 @@ import { successResponse } from '../../common';
 import { RequireAppCredentialOnly } from '../../common/security/app-credential-only.decorator';
 import { ApiKeyGuard } from '../auth/guards/api-key.guard';
 import { SessionFinalizerService } from '../auth/services/session-finalizer.service';
-import { MfaCompleteRequestDto } from './mfa.dto';
+import {
+  MfaBackupCodeCompleteRequestDto,
+  MfaPasskeyCompleteRequestDto,
+  MfaSmsCompleteRequestDto,
+  MfaTotpCompleteRequestDto,
+} from './mfa.dto';
 import { setMfaRetryAfterHeader } from './mfa-throttled.exception';
 import { MfaPasskeyService } from './mfa-passkey.service';
 
 type AppRequest = Request & { applicationCredential?: { appId: string } };
+type MfaMethod = 'totp' | 'sms' | 'passkey' | 'backup-code';
+type MfaCompleteBody = {
+  pendingToken: string;
+  deviceId?: string;
+  code?: string;
+  challengeId?: string;
+  ceremonyId?: string;
+  assertion?: Record<string, unknown>;
+};
 
 @Controller('v1/auth/mfa')
 @UseGuards(ApiKeyGuard)
@@ -29,12 +43,51 @@ export class MfaAuthController {
     private readonly passkeys: MfaPasskeyService,
   ) {}
 
-  @Post('complete')
+  @Post('complete/totp')
   @HttpCode(HttpStatus.CREATED)
-  async complete(
-    @Body() body: MfaCompleteRequestDto,
+  async completeTotp(
+    @Body() body: MfaTotpCompleteRequestDto,
     @Req() request: AppRequest,
     @Res() response: Response,
+  ) {
+    return this.complete('totp', body, request, response);
+  }
+
+  @Post('complete/sms')
+  @HttpCode(HttpStatus.CREATED)
+  async completeSms(
+    @Body() body: MfaSmsCompleteRequestDto,
+    @Req() request: AppRequest,
+    @Res() response: Response,
+  ) {
+    return this.complete('sms', body, request, response);
+  }
+
+  @Post('complete/passkey')
+  @HttpCode(HttpStatus.CREATED)
+  async completePasskey(
+    @Body() body: MfaPasskeyCompleteRequestDto,
+    @Req() request: AppRequest,
+    @Res() response: Response,
+  ) {
+    return this.complete('passkey', body, request, response);
+  }
+
+  @Post('complete/backup-code')
+  @HttpCode(HttpStatus.CREATED)
+  async completeBackupCode(
+    @Body() body: MfaBackupCodeCompleteRequestDto,
+    @Req() request: AppRequest,
+    @Res() response: Response,
+  ) {
+    return this.complete('backup-code', body, request, response);
+  }
+
+  private async complete(
+    method: MfaMethod,
+    body: MfaCompleteBody,
+    request: AppRequest,
+    response: Response,
   ) {
     response.setHeader('Cache-Control', 'no-store');
     const appId = request.applicationCredential?.appId;
@@ -43,29 +96,27 @@ export class MfaAuthController {
     try {
       let passkey: { ceremonyId: string; credentialId?: string; newCounter?: number; verified: boolean } | undefined;
       let verificationRateLimited = false;
-      if (body.method === 'passkey') {
-        if (!body.ceremonyId || !body.assertion) {
-          passkey = { ceremonyId: body.ceremonyId ?? '', verified: false };
-        } else {
-          const result = await this.passkeys.verifySignInAssertion({
-            applicationId: appId,
-            appSlug,
-            pendingToken: body.pendingToken,
-            ceremonyId: body.ceremonyId,
-            assertion: body.assertion,
-          });
-          passkey = {
-            ceremonyId: body.ceremonyId,
-            ...result,
-          };
-          verificationRateLimited = Boolean(result.rateLimited);
-        }
+      if (method === 'passkey') {
+        if (!body.ceremonyId || !body.assertion)
+          throw new BadRequestException('A passkey ceremony ID and assertion are required.');
+        const result = await this.passkeys.verifySignInAssertion({
+          applicationId: appId,
+          appSlug,
+          pendingToken: body.pendingToken,
+          ceremonyId: body.ceremonyId,
+          assertion: body.assertion,
+        });
+        passkey = {
+          ceremonyId: body.ceremonyId,
+          ...result,
+        };
+        verificationRateLimited = Boolean(result.rateLimited);
       }
       const { userName, ...tokens } = await this.sessions.executeMfa({
         appId,
         appSlug,
         pendingToken: body.pendingToken,
-        method: body.method,
+        method,
         code: body.code,
         challengeId: body.challengeId,
         deviceId: body.deviceId,

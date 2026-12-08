@@ -27,13 +27,13 @@ const authenticationChallenges = [
   {
     slug: "sms-mfa",
     title: "Set up SMS MFA",
-    description: "Verify a phone number and use app-delivered codes as the account's MFA method.",
+    description: "Verify a phone number and add app-delivered SMS as one of the account's MFA methods.",
     methods: "SMS OTP",
   },
   {
     slug: "passkeys",
     title: "Set up passkeys",
-    description: "Register a WebAuthn credential and use it as the account's MFA method.",
+    description: "Register one or more WebAuthn credentials as an MFA method alongside TOTP or SMS.",
     methods: "Passkey",
   },
   {

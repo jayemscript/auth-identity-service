@@ -47,11 +47,11 @@ export class MfaPasskeyService {
     try {
       const options = await this.dataSource.transaction(async (tx) => {
         const account = await this.factors.lockAccountAndVerify(tx, input, input.password);
-        const [factor] = await tx.query(
+        const factors = await tx.query(
           `SELECT method FROM auth.mfa_factors WHERE application_id = $1 AND user_id = $2 FOR UPDATE`,
           [input.applicationId, input.userId],
         );
-        this.factors.requireRecentSession(account.session, Boolean(factor));
+        this.factors.requireRecentSession(account.session, factors.length > 0);
         const credentials = await tx.query(
           `SELECT credential_id, transports FROM auth.mfa_passkey_credentials
            WHERE application_id = $1 AND user_id = $2`,
@@ -165,8 +165,9 @@ export class MfaPasskeyService {
           [input.applicationId, credentialId],
         );
         if (existingCredential) throw new ConflictException('This passkey is already registered in this app.');
-        const [currentFactor] = await tx.query(
-          `SELECT method FROM auth.mfa_factors WHERE application_id = $1 AND user_id = $2 FOR UPDATE`,
+        const [passkeyFactor] = await tx.query(
+          `SELECT method FROM auth.mfa_factors
+           WHERE application_id = $1 AND user_id = $2 AND method = 'passkey' FOR UPDATE`,
           [input.applicationId, input.userId],
         );
         await tx.query(
@@ -178,7 +179,7 @@ export class MfaPasskeyService {
             verification.registrationInfo.credentialBackedUp],
         );
         await tx.query(`UPDATE auth.mfa_passkey_ceremonies SET consumed_at = now() WHERE ceremony_id = $1`, [input.ceremonyId]);
-        if (currentFactor?.method === 'passkey') {
+        if (passkeyFactor) {
           await this.auditLog.execute(tx, {
             applicationId: input.applicationId,
             actorUserId: input.userId,

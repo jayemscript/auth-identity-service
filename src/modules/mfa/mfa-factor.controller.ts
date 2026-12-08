@@ -5,6 +5,7 @@ import {
   Get,
   HttpCode,
   HttpStatus,
+  Param,
   Post,
   Req,
   Res,
@@ -83,10 +84,10 @@ export class MfaFactorController {
         result,
       ));
     }
-    return response.status(HttpStatus.OK).json(successResponse(
-      'MFA is enabled. Save these backup codes now; they will not be shown again.',
-      result,
-    ));
+    const message = result.backupCodes.length
+      ? 'MFA is enabled. Save these backup codes now; they will not be shown again.'
+      : 'The authenticator method is enabled. Your existing backup codes are unchanged.';
+    return response.status(HttpStatus.OK).json(successResponse(message, result));
   }
 
   @Post('backup-codes/regenerate')
@@ -114,8 +115,26 @@ export class MfaFactorController {
     response.setHeader('Cache-Control', 'no-store');
     const identity = this.identity(request);
     return successResponse(
-      'MFA has been disabled. Sign in again to create a new session.',
+      'All MFA methods and backup codes have been removed. Sign in again to create a new session.',
       await this.factors.disable({ ...identity, password: body.password }),
+    );
+  }
+
+  @Post('methods/:method/remove')
+  @HttpCode(HttpStatus.OK)
+  async removeMethod(
+    @Param('method') method: string,
+    @Body() body: MfaPasswordRequestDto,
+    @Req() request: MfaRequest,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    response.setHeader('Cache-Control', 'no-store');
+    if (method !== 'totp' && method !== 'sms' && method !== 'passkey')
+      throw new BadRequestException('The MFA method must be totp, sms, or passkey.');
+    const identity = this.identity(request);
+    return successResponse(
+      'The MFA method was removed. Sign in again with one of the remaining methods.',
+      await this.factors.removeMethod({ ...identity, password: body.password, method }),
     );
   }
 

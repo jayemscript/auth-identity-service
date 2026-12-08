@@ -74,8 +74,8 @@ describe('SessionFinalizerService', () => {
     tx.query.mockImplementation((sql: string) => Promise.resolve(
       sql.includes('apps.applications') ? [{ id: 'app-a' }] :
       sql.includes('identity.users') ? [user] :
-      sql.includes('auth.mfa_factors') ? [{ method: 'totp' }] :
-      sql.includes('count(*)') ? [{ count: 0 }] : [],
+      sql.includes('auth.mfa_factors') ? [{ method: 'totp' }, { method: 'sms' }, { method: 'passkey' }] :
+      sql.includes('count(*)') ? [{ count: 1 }] : [],
     ));
 
     const result = await service.execute({
@@ -83,7 +83,10 @@ describe('SessionFinalizerService', () => {
       expectedEmail: 'alex@example.test', identifierHash: 'a'.repeat(64), recordPasswordSuccess: true,
     });
 
-    expect(result).toMatchObject({ kind: 'mfa-required', pendingToken: 'pending-token', methods: ['totp', 'backup-code'] });
+    expect(result).toMatchObject({
+      kind: 'mfa-required', pendingToken: 'pending-token',
+      methods: ['totp', 'sms', 'passkey', 'backup-code'],
+    });
     expect(tx.query).not.toHaveBeenCalledWith(expect.stringContaining('INSERT INTO auth.sessions'), expect.anything());
     expect(loginAttempts.recordSuccess).not.toHaveBeenCalled();
   });

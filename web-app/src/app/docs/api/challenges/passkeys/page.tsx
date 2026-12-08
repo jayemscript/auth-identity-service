@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 
 import { ApiEndpoint, ApiModulePagination } from "@/components/site/api-docs";
 import { Callout, CodeBlock, DocsPage } from "@/components/site/docs-layout";
@@ -64,7 +65,7 @@ export default function PasskeysPage() {
   "response": "<browser RegistrationResponseJSON>"
 }`}
           responseStatus={200}
-          responseMeaning="The first passkey becomes the active MFA method and returns recovery codes once. Additional passkeys can be added while passkey is active; that response has an empty backupCodes array and signInRequired false."
+          responseMeaning="The first MFA method returns recovery codes once. Adding passkey alongside TOTP or SMS preserves existing codes and returns an empty backupCodes array. Additional passkeys can be added when passkey is already enrolled; that response has signInRequired false."
           response={`{
   "message": "The passkey registration was confirmed.",
   "data": {
@@ -87,7 +88,7 @@ export default function PasskeysPage() {
           authorization="The same app credential used for primary sign-in. No user session is required."
           requestExample={'{ "pendingToken": "replace-with-pending-token" }'}
           responseStatus={200}
-          responseMeaning="Pass the options to the browser WebAuthn authentication API. Send the resulting assertion and ceremonyId to POST /v1/auth/mfa/complete with method passkey."
+          responseMeaning="Pass the options to the browser WebAuthn authentication API. Send the resulting assertion and ceremonyId with the pendingToken to POST /v1/auth/mfa/complete/passkey."
           response={`{
   "message": "Use these WebAuthn request options, then submit the assertion to the MFA completion route.",
   "data": {
@@ -103,7 +104,7 @@ export default function PasskeysPage() {
         />
 
         <Callout title="A browser or virtual authenticator is needed for success">
-          <p>Postman can request options and exercise malformed, expired, wrong-app, and replay cases. Use a browser with a platform or virtual authenticator to complete a real registration and assertion. Finish MFA at <code>POST /v1/auth/mfa/complete</code> with <code>method: passkey</code>, the pending token, ceremony ID, and assertion.</p>
+          <p>Postman can request options and exercise malformed, expired, wrong-app, and replay cases. Use a browser with a platform or virtual authenticator to complete a real registration and assertion. Finish MFA at <code>POST /v1/auth/mfa/complete/passkey</code> with the pending token, ceremony ID, and assertion. The <Link className="underline underline-offset-4" href="/docs/api/challenges/mfa-sign-in#mfa-complete-passkey">full completion request, session response, errors, and cURL example</Link> are on the MFA sign-in page.</p>
         </Callout>
 
         <ApiModulePagination

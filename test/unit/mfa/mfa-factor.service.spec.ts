@@ -1,4 +1,4 @@
-import { ForbiddenException } from '@nestjs/common';
+import { ConflictException, ForbiddenException } from '@nestjs/common';
 import { MfaFactorService } from '../../../src/modules/mfa/mfa-factor.service';
 import { MfaThrottledException } from '../../../src/modules/mfa/mfa-throttled.exception';
 
@@ -137,5 +137,86 @@ describe('MfaFactorService authorization rules', () => {
       aggregateId: 'revoked-session-id',
       payload: expect.objectContaining({ sessionId: 'revoked-session-id' }),
     }));
+  });
+
+  it('preserves account-wide backup codes when another factor is added', async () => {
+    const tx = {
+      query: jest.fn((sql: string) => Promise.resolve(
+        sql.includes('SELECT method FROM auth.mfa_factors') ? [{ method: 'totp' }] :
+        sql.includes('to_regclass') ? [{ present: false }] :
+        sql.includes('UPDATE auth.sessions') ? [[], 0] : [],
+      )),
+    };
+    const cryptography = { createBackupCodes: jest.fn() };
+    const mfa = new MfaFactorService(
+      {} as never,
+      cryptography as never,
+      { execute: jest.fn() } as never,
+      { execute: jest.fn() } as never,
+      {} as never,
+    );
+
+    await expect(mfa.activateFactorInTransaction(tx as never, {
+      applicationId: 'app-id', userId: 'user-id', method: 'sms', phoneNumber: '+15550123456',
+    })).resolves.toEqual([]);
+
+    expect(tx.query).toHaveBeenCalledWith(expect.stringContaining('ON CONFLICT (application_id,user_id,method)'), expect.anything());
+    expect(tx.query).not.toHaveBeenCalledWith(expect.stringContaining('DELETE FROM auth.mfa_backup_codes'), expect.anything());
+    expect(cryptography.createBackupCodes).not.toHaveBeenCalled();
+  });
+
+  it('removes one method while preserving the remaining methods', async () => {
+    const tx = {
+      query: jest.fn((sql: string) => Promise.resolve(
+        sql.includes('SELECT method FROM auth.mfa_factors')
+          ? [{ method: 'totp' }, { method: 'sms' }, { method: 'passkey' }]
+          : sql.includes('UPDATE auth.sessions') ? [[{ id: 'session-id' }], 1] : [],
+      )),
+    };
+    const audit = { execute: jest.fn() };
+    const publish = { execute: jest.fn() };
+    const mfa = new MfaFactorService(
+      { transaction: jest.fn((callback: (manager: typeof tx) => unknown) => callback(tx)) } as never,
+      {} as never,
+      audit as never,
+      publish as never,
+      {} as never,
+    );
+    jest.spyOn(mfa, 'lockAccountAndVerify').mockResolvedValue({
+      email: 'user@example.test', credentialVersion: '3',
+      session: { createdAt: new Date(), mfaVerifiedAt: new Date() },
+    });
+
+    await expect(mfa.removeMethod({
+      applicationId: 'app-id', userId: 'user-id', sessionId: 'session-id',
+      password: 'password', method: 'sms',
+    })).resolves.toEqual({ methods: ['totp', 'passkey'], signInRequired: true });
+    expect(tx.query).toHaveBeenCalledWith(
+      expect.stringContaining('DELETE FROM auth.mfa_factors WHERE application_id = $1 AND user_id = $2 AND method = $3'),
+      ['app-id', 'user-id', 'sms'],
+    );
+    expect(tx.query).not.toHaveBeenCalledWith(expect.stringContaining('DELETE FROM auth.mfa_passkey_credentials'), expect.anything());
+    expect(publish.execute).toHaveBeenCalledWith(tx, expect.objectContaining({ eventType: 'session.revoked' }));
+  });
+
+  it('rejects removing the last enrolled method', async () => {
+    const tx = { query: jest.fn().mockResolvedValue([{ method: 'totp' }]) };
+    const mfa = new MfaFactorService(
+      { transaction: jest.fn((callback: (manager: typeof tx) => unknown) => callback(tx)) } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+    jest.spyOn(mfa, 'lockAccountAndVerify').mockResolvedValue({
+      email: 'user@example.test', credentialVersion: '3',
+      session: { createdAt: new Date(), mfaVerifiedAt: new Date() },
+    });
+
+    await expect(mfa.removeMethod({
+      applicationId: 'app-id', userId: 'user-id', sessionId: 'session-id',
+      password: 'password', method: 'totp',
+    })).rejects.toBeInstanceOf(ConflictException);
+    expect(tx.query).toHaveBeenCalledTimes(1);
   });
 });

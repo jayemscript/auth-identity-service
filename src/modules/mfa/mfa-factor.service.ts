@@ -31,8 +31,9 @@ export class MfaFactorService {
 
   async status(input: Pick<IdentityContext, 'applicationId' | 'userId'>) {
     return this.withFallback(async () => {
-      const [factor] = await this.dataSource.query(
-        `SELECT method FROM auth.mfa_factors WHERE application_id = $1 AND user_id = $2`,
+      const factors = await this.dataSource.query(
+        `SELECT method FROM auth.mfa_factors WHERE application_id = $1 AND user_id = $2
+         ORDER BY CASE method WHEN 'totp' THEN 1 WHEN 'sms' THEN 2 WHEN 'passkey' THEN 3 END`,
         [input.applicationId, input.userId],
       );
       const [count] = await this.dataSource.query(
@@ -41,8 +42,9 @@ export class MfaFactorService {
         [input.applicationId, input.userId],
       );
       return {
-        enabled: Boolean(factor),
-        method: factor?.method ?? null,
+        enabled: factors.length > 0,
+        methods: factors.map((factor: { method: string }) => String(factor.method)),
+        method: factors.length === 1 ? String(factors[0].method) : null,
         unusedBackupCodeCount: Number(count?.count ?? 0),
       };
     }, 'MFA status is temporarily unavailable.');
@@ -165,11 +167,11 @@ export class MfaFactorService {
     await this.withFallback(() => this.dataSource.transaction(async (tx) => {
       const account = await this.lockAccountAndVerify(tx, input, input.password);
       this.requireRecentSession(account.session, true);
-      const [factor] = await tx.query(
+      const factors = await tx.query(
         `SELECT method FROM auth.mfa_factors WHERE application_id = $1 AND user_id = $2 FOR UPDATE`,
         [input.applicationId, input.userId],
       );
-      if (!factor) throw new ConflictException('MFA is not enabled for this account.');
+      if (!factors.length) throw new ConflictException('MFA is not enabled for this account.');
       await tx.query(
         `DELETE FROM auth.mfa_backup_codes WHERE application_id = $1 AND user_id = $2`,
         [input.applicationId, input.userId],
@@ -194,14 +196,17 @@ export class MfaFactorService {
     await this.withFallback(() => this.dataSource.transaction(async (tx) => {
       const account = await this.lockAccountAndVerify(tx, input, input.password);
       this.requireRecentSession(account.session, true);
-      const [factor] = await tx.query(
+      const factors = await tx.query(
         `SELECT method FROM auth.mfa_factors WHERE application_id = $1 AND user_id = $2 FOR UPDATE`,
         [input.applicationId, input.userId],
       );
-      if (!factor) throw new ConflictException('MFA is not enabled for this account.');
+      if (!factors.length) throw new ConflictException('MFA is not enabled for this account.');
       await tx.query(`DELETE FROM auth.mfa_factors WHERE application_id = $1 AND user_id = $2`, [input.applicationId, input.userId]);
       await tx.query(`DELETE FROM auth.mfa_backup_codes WHERE application_id = $1 AND user_id = $2`, [input.applicationId, input.userId]);
       await tx.query(`DELETE FROM auth.mfa_pending_signins WHERE application_id = $1 AND user_id = $2`, [input.applicationId, input.userId]);
+      await tx.query(`DELETE FROM auth.mfa_enrollments WHERE application_id = $1 AND user_id = $2`, [input.applicationId, input.userId]);
+      await tx.query(`DELETE FROM auth.mfa_phone_challenges WHERE application_id = $1 AND user_id = $2`, [input.applicationId, input.userId]);
+      await tx.query(`DELETE FROM auth.mfa_passkey_ceremonies WHERE application_id = $1 AND user_id = $2`, [input.applicationId, input.userId]);
       const [passkeyTable] = await tx.query(`SELECT to_regclass('auth.mfa_passkey_credentials') IS NOT NULL AS present`);
       if (passkeyTable?.present)
         await tx.query(`DELETE FROM auth.mfa_passkey_credentials WHERE application_id = $1 AND user_id = $2`, [input.applicationId, input.userId]);
@@ -236,10 +241,74 @@ export class MfaFactorService {
         actorUserId: input.userId,
         targetUserId: input.userId,
         action: 'mfa.disabled',
-        changes: { method: factor.method },
+        changes: { methods: factors.map((factor: { method: string }) => factor.method) },
       });
     }), 'MFA could not be disabled right now.');
     return { enabled: false };
+  }
+
+  async removeMethod(input: IdentityContext & { password: string; method: 'totp' | 'sms' | 'passkey' }) {
+    let remainingMethods: string[] = [];
+    await this.withFallback(() => this.dataSource.transaction(async (tx) => {
+      const account = await this.lockAccountAndVerify(tx, input, input.password);
+      this.requireRecentSession(account.session, true);
+      const factors = await tx.query(
+        `SELECT method FROM auth.mfa_factors WHERE application_id = $1 AND user_id = $2
+         ORDER BY CASE method WHEN 'totp' THEN 1 WHEN 'sms' THEN 2 WHEN 'passkey' THEN 3 END
+         FOR UPDATE`,
+        [input.applicationId, input.userId],
+      ) as Array<{ method: string }>;
+      if (!factors.some((factor) => factor.method === input.method))
+        throw new ConflictException('This MFA method is not enabled for this account.');
+      if (factors.length === 1)
+        throw new ConflictException('Keep at least one MFA method enabled. Use the disable endpoint to turn off MFA.');
+
+      await tx.query(
+        `DELETE FROM auth.mfa_factors WHERE application_id = $1 AND user_id = $2 AND method = $3`,
+        [input.applicationId, input.userId, input.method],
+      );
+      if (input.method === 'passkey')
+        await tx.query(`DELETE FROM auth.mfa_passkey_credentials WHERE application_id = $1 AND user_id = $2`, [input.applicationId, input.userId]);
+      await tx.query(`DELETE FROM auth.mfa_pending_signins WHERE application_id = $1 AND user_id = $2`, [input.applicationId, input.userId]);
+      await tx.query(`DELETE FROM auth.mfa_enrollments WHERE application_id = $1 AND user_id = $2`, [input.applicationId, input.userId]);
+      await tx.query(`DELETE FROM auth.mfa_phone_challenges WHERE application_id = $1 AND user_id = $2`, [input.applicationId, input.userId]);
+      await tx.query(`DELETE FROM auth.mfa_passkey_ceremonies WHERE application_id = $1 AND user_id = $2`, [input.applicationId, input.userId]);
+      await tx.query(
+        `UPDATE identity.users SET credential_version = credential_version + 1, updated_at = now()
+         WHERE id = $1 AND application_id = $2`,
+        [input.userId, input.applicationId],
+      );
+      remainingMethods = factors.filter((factor) => factor.method !== input.method).map((factor) => factor.method);
+      const revoked = unwrapQueryRows<{ id: string }>(await tx.query(
+        `UPDATE auth.sessions SET revoked_at = now(), updated_at = now()
+         WHERE application_id = $1 AND user_id = $2 AND revoked_at IS NULL AND deleted_at IS NULL
+         RETURNING id`,
+        [input.applicationId, input.userId],
+      ));
+      for (const session of revoked) {
+        await this.auditLog.execute(tx, {
+          applicationId: input.applicationId,
+          targetUserId: input.userId,
+          action: 'session.revoked',
+          changes: { sessionId: session.id, reason: 'mfa_method_removed' },
+        });
+        await this.publishEvent.execute(tx, {
+          applicationId: input.applicationId,
+          eventType: 'session.revoked',
+          aggregateType: 'session',
+          aggregateId: session.id,
+          payload: { sessionId: session.id, userId: input.userId, reason: 'mfa_method_removed' },
+        });
+      }
+      await this.auditLog.execute(tx, {
+        applicationId: input.applicationId,
+        actorUserId: input.userId,
+        targetUserId: input.userId,
+        action: 'mfa.method_removed',
+        changes: { method: input.method, remainingMethods },
+      });
+    }), 'MFA method could not be removed right now.');
+    return { methods: remainingMethods, signInRequired: true };
   }
 
   async activateFactorInTransaction(
@@ -254,26 +323,32 @@ export class MfaFactorService {
       backupCodes?: { codes: string[]; digests: Buffer[] };
     },
   ): Promise<string[]> {
-    const backupCodes = input.backupCodes ?? this.cryptography.createBackupCodes();
+    const existingFactors = await tx.query(
+      `SELECT method FROM auth.mfa_factors WHERE application_id = $1 AND user_id = $2 FOR UPDATE`,
+      [input.applicationId, input.userId],
+    );
+    const backupCodes = input.backupCodes ?? (existingFactors.length === 0 ? this.cryptography.createBackupCodes() : undefined);
     await tx.query(
       `INSERT INTO auth.mfa_factors(application_id,user_id,method,encrypted_secret,phone_number,last_accepted_step)
        VALUES ($1,$2,$3,$4,$5,$6)
-       ON CONFLICT (application_id,user_id) DO UPDATE
+       ON CONFLICT (application_id,user_id,method) DO UPDATE
        SET method = EXCLUDED.method, encrypted_secret = EXCLUDED.encrypted_secret,
            phone_number = EXCLUDED.phone_number, last_accepted_step = EXCLUDED.last_accepted_step,
            updated_at = now()`,
       [input.applicationId, input.userId, input.method, input.encryptedSecret ?? null,
         input.phoneNumber ?? null, input.lastAcceptedStep ?? null],
     );
-    await tx.query(
-      `DELETE FROM auth.mfa_backup_codes WHERE application_id = $1 AND user_id = $2`,
-      [input.applicationId, input.userId],
-    );
-    for (const digest of backupCodes.digests)
+    if (backupCodes) {
       await tx.query(
-        `INSERT INTO auth.mfa_backup_codes(application_id,user_id,code_digest) VALUES ($1,$2,$3)`,
-        [input.applicationId, input.userId, digest],
+        `DELETE FROM auth.mfa_backup_codes WHERE application_id = $1 AND user_id = $2`,
+        [input.applicationId, input.userId],
       );
+      for (const digest of backupCodes.digests)
+        await tx.query(
+          `INSERT INTO auth.mfa_backup_codes(application_id,user_id,code_digest) VALUES ($1,$2,$3)`,
+          [input.applicationId, input.userId, digest],
+        );
+    }
     await tx.query(
       `UPDATE identity.users SET credential_version = credential_version + 1, updated_at = now()
        WHERE id = $1 AND application_id = $2`,
@@ -284,11 +359,6 @@ export class MfaFactorService {
     const [phoneTable] = await tx.query(`SELECT to_regclass('auth.mfa_phone_challenges') IS NOT NULL AS present`);
     if (phoneTable?.present)
       await tx.query(`DELETE FROM auth.mfa_phone_challenges WHERE application_id = $1 AND user_id = $2 AND session_id IS NOT NULL`, [input.applicationId, input.userId]);
-    if (input.method !== 'passkey') {
-      const [passkeyTable] = await tx.query(`SELECT to_regclass('auth.mfa_passkey_credentials') IS NOT NULL AS present`);
-      if (passkeyTable?.present)
-        await tx.query(`DELETE FROM auth.mfa_passkey_credentials WHERE application_id = $1 AND user_id = $2`, [input.applicationId, input.userId]);
-    }
     const revoked = unwrapQueryRows<{ id: string }>(await tx.query(
       `UPDATE auth.sessions SET revoked_at = now(), updated_at = now()
        WHERE application_id = $1 AND user_id = $2 AND revoked_at IS NULL AND deleted_at IS NULL RETURNING id`,
@@ -314,9 +384,9 @@ export class MfaFactorService {
       actorUserId: input.userId,
       targetUserId: input.userId,
       action: 'mfa.enabled',
-      changes: { method: input.method },
+      changes: { method: input.method, added: existingFactors.length === 0 ? input.method : undefined },
     });
-    return backupCodes.codes;
+    return backupCodes?.codes ?? [];
   }
 
   async lockAccountAndVerify(manager: QueryManager, input: IdentityContext, password: string) {

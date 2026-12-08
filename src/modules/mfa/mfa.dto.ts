@@ -1,4 +1,4 @@
-import { IsIn, IsObject, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
+import { IsObject, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
 
 export class TotpEnrollRequestDto {
   @IsString()
@@ -24,37 +24,47 @@ export class MfaPasswordRequestDto {
   password!: string;
 }
 
-export class MfaCompleteRequestDto {
+abstract class MfaPendingSignInRequestDto {
   @IsString()
   @MinLength(32)
   pendingToken!: string;
-
-  @IsIn(['totp', 'backup-code', 'sms', 'passkey'])
-  method!: 'totp' | 'backup-code' | 'sms' | 'passkey';
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(128)
-  code?: string;
-
-  @IsOptional()
-  @IsString()
-  @Matches(/^[0-9a-f-]{36}$/i)
-  challengeId?: string;
 
   @IsOptional()
   @IsString()
   @Matches(/^[A-Za-z0-9_-]{22,128}$/)
   deviceId?: string;
+}
 
-  @IsOptional()
+export class MfaTotpCompleteRequestDto extends MfaPendingSignInRequestDto {
   @IsString()
-  @MaxLength(128)
-  ceremonyId?: string;
+  @Matches(/^\d{6}$/)
+  code!: string;
+}
 
-  @IsOptional()
+export class MfaSmsCompleteRequestDto extends MfaPendingSignInRequestDto {
+  @IsString()
+  @Matches(/^[0-9a-f-]{36}$/i)
+  challengeId!: string;
+
+  @IsString()
+  @Matches(/^\d{6}$/)
+  code!: string;
+}
+
+export class MfaBackupCodeCompleteRequestDto extends MfaPendingSignInRequestDto {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(128)
+  code!: string;
+}
+
+export class MfaPasskeyCompleteRequestDto extends MfaPendingSignInRequestDto {
+  @IsString()
+  @Matches(/^[0-9a-f-]{36}$/i)
+  ceremonyId!: string;
+
   @IsObject()
-  assertion?: Record<string, unknown>;
+  assertion!: Record<string, unknown>;
 }
 
 export class SmsEnrollRequestDto {

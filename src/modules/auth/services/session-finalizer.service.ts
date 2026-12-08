@@ -214,11 +214,18 @@ export class SessionFinalizerService {
         input.markDeviceVerified = completed.markDeviceVerified;
         if (!completed.deviceBound) input.deviceId = undefined;
       } else {
-        const [factor] = await tx.query(
-          `SELECT method FROM auth.mfa_factors WHERE application_id = $1 AND user_id = $2 FOR UPDATE`,
+        const factors = await tx.query(
+          `SELECT method FROM auth.mfa_factors WHERE application_id = $1 AND user_id = $2
+           ORDER BY CASE method WHEN 'totp' THEN 1 WHEN 'sms' THEN 2 WHEN 'passkey' THEN 3 END
+           FOR UPDATE`,
           [input.appId, input.userId],
-        );
-        if (factor) {
+        ) as Array<{ method: string }>;
+        if (factors.length) {
+          const [backupCodeCount] = await tx.query(
+            `SELECT count(*)::int AS count FROM auth.mfa_backup_codes
+             WHERE application_id = $1 AND user_id = $2 AND consumed_at IS NULL`,
+            [input.appId, input.userId],
+          ) as Array<{ count: number }>;
           const pendingToken = this.mfaCryptography.generatePendingToken();
           const expiresAt = new Date(nowDate.getTime() + 5 * 60_000);
           const deviceHash = input.deviceId
@@ -249,7 +256,10 @@ export class SessionFinalizerService {
             kind: 'mfa-required',
             pendingToken,
             expiresAt: expiresAt.toISOString(),
-            methods: [String(factor.method), 'backup-code'],
+            methods: [
+              ...factors.map((factor) => String(factor.method)),
+              ...(Number(backupCodeCount?.count ?? 0) > 0 ? ['backup-code'] : []),
+            ],
           };
           return;
         }
@@ -431,12 +441,14 @@ export class SessionFinalizerService {
         return this.recordInvalidMfaAttempt(tx, pending);
     }
 
-    const [factor] = await tx.query(
+    const factors = await tx.query(
       `SELECT method, encrypted_secret, last_accepted_step
        FROM auth.mfa_factors WHERE application_id = $1 AND user_id = $2 FOR UPDATE`,
       [input.appId, input.userId],
-    );
-    if (!factor) return this.recordInvalidMfaAttempt(tx, pending);
+    ) as Array<{ method: string; encrypted_secret: Buffer | null; last_accepted_step: number | null }>;
+    const factor = factors.find((candidate) => candidate.method === completion.method);
+    if (!factors.length || (completion.method !== 'backup-code' && !factor))
+      return this.recordInvalidMfaAttempt(tx, pending);
     let verified = false;
     if (completion.method === 'backup-code' && typeof completion.code === 'string') {
       const consumed = unwrapQueryRows<{ id: string }>(await tx.query(
@@ -464,13 +476,15 @@ export class SessionFinalizerService {
         credentialId: proof?.credentialId,
         newCounter: proof?.newCounter,
       });
-    } else if (completion.method === 'totp' && factor.method === 'totp' && typeof completion.code === 'string') {
-      const secret = this.mfaCryptography.decryptSecret(Buffer.from(factor.encrypted_secret));
+    } else if (completion.method === 'totp' && factor?.method === 'totp' && typeof completion.code === 'string') {
+      if (!factor.encrypted_secret)
+        throw new ServiceUnavailableException('MFA secret storage is unavailable.');
+      const secret = this.mfaCryptography.decryptSecret(factor.encrypted_secret);
       const step = await this.mfaCryptography.matchingTotpStep(secret, completion.code);
       if (step !== undefined && isFreshTotpStep(step, factor.last_accepted_step === null ? null : Number(factor.last_accepted_step))) {
         await tx.query(
           `UPDATE auth.mfa_factors SET last_accepted_step = $3, updated_at = now()
-           WHERE application_id = $1 AND user_id = $2`,
+           WHERE application_id = $1 AND user_id = $2 AND method = 'totp'`,
           [input.appId, input.userId, step],
         );
         verified = true;

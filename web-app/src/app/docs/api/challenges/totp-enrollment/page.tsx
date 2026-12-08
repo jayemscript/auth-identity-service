@@ -70,7 +70,7 @@ export default function TotpEnrollmentPage() {
         />
 
         <Callout title="Second code accepted · HTTP 200">
-          <p>Save all ten backup codes somewhere safe. This response is their only display. Setup turns on MFA and signs out the account’s existing sessions. Start a new sign-in and complete MFA with the next available authenticator code.</p>
+          <p>On the first MFA enrollment, save all ten backup codes somewhere safe because this is their only display. Adding TOTP to an account with another factor returns an empty backupCodes array and preserves the existing codes. Enrollment signs out the account’s existing sessions.</p>
           <CodeBlock label="Completed enrollment">{`{
   "message": "MFA is enabled. Save these backup codes now; they will not be shown again.",
   "data": {
