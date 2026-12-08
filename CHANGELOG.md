@@ -1,5 +1,27 @@
 # Changelog
 
+## v1.0.10 — Phone registration and sign-in
+
+- Added phone registration with `POST /v1/registration/phone/issue` and `/phone/complete`. Signup codes are stored as keyed digests, expire after five minutes, allow five attempts, and are consumed in the account-creation transaction.
+- Added app-local verified login phones. Phone accounts sign in through the existing `POST /v1/auth/login` using the E.164 phone number or username; email accounts continue using email or username.
+- Kept login phone data separate from profile and SMS MFA phone data. Phone signup does not require an email.
+- Updated login, session creation, refresh, token verification, and session guards to check the account's selected verified sign-in contact.
+- Added cleanup for expired phone-registration challenges and updated registration, authentication, MFA, and database documentation.
+
+## v1.0.9 — Multi-factor authentication
+
+- Added TOTP, SMS, and passkeys as MFA methods. Accounts can enroll multiple methods together and choose one for each sign-in.
+- Added single-use backup codes, MFA management, and trusted-device management.
+- Require enrolled MFA before creating a session across password, passwordless, and device-verification sign-in flows.
+- Kept delivery and browser flows with the consuming app. The service does not send SMS or email and does not handle authenticator PINs or biometrics.
+
+## v1.0.8 — Passwordless sign-in
+
+- Added email OTP and magic-link token sign-in through the REST challenge engine.
+- Added optional new-device verification after password sign-in.
+- Reused the standard session creation rules and MFA checks for passwordless and device-verification sign-in.
+- Returned proofs to the trusted app backend for delivery; no email sender or messaging module was added.
+
 ## v1.0.7
 
 - Implemented all six S01 identity challenges: email verification, password reset, email change, username change, account deletion, and account recovery.

@@ -1,8 +1,17 @@
 # Auth and Identity Service
 
-**Version:** v1.0.7 · **License:** MIT
+**Version:** v1.0.10 · **License:** MIT
 
-One API for authentication and identity across your apps. This headless service manages app-local accounts, sign-in, sessions, and app credentials, using PostgreSQL for storage and TypeORM for data access. Each account belongs to one app, so matching emails and usernames in different apps remain independent. There are no per-app policy entries or per-credential operation scopes. Bring your own frontend and keep business roles and permissions in each app.
+One REST API for authentication and identity across your apps. This headless service manages app-local accounts, sign-in, sessions, MFA, and app credentials, using PostgreSQL for storage and TypeORM for data access. Each account belongs to one app, so matching emails, usernames, or login phone numbers in different apps remain independent. There are no per-app policy entries or per-credential operation scopes. Bring your own frontend and keep business roles and permissions in each app.
+
+## Sign-in options
+
+- **Email accounts:** Register with `POST /v1/registration`, verify the email through the challenge API, then sign in with email or username and password.
+- **Phone accounts:** Request a signup code with `POST /v1/registration/phone/issue`, then verify it and create the account with `POST /v1/registration/phone/complete`. Phone signup does not require an email. Sign in through `POST /v1/auth/login` using the verified E.164 login phone or username and password.
+- **Passwordless email sign-in:** Apps can offer email OTP or magic-link proof through the REST challenge endpoints.
+- **MFA:** Accounts can enroll TOTP, SMS, and passkeys together, then choose an enrolled method or a single-use backup code at sign-in.
+
+The consuming app owns SMS and email delivery and builds any links. The identity service returns challenge proof to the trusted app backend; it does not connect to a mail or SMS provider. A profile phone or SMS MFA phone is separate from a phone account's login phone.
 
 ## Quick start
 
