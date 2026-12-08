@@ -29,7 +29,7 @@ export default function SmsMfaPage() {
     >
       <div className="space-y-5">
         <Callout title="Your app delivers the code">
-          <p>The identity service does not connect to an SMS or email provider. The trusted app backend receives the six-digit proof from the API response and sends it through the app’s messaging service. A phone must be verified here before it can be used for MFA.</p>
+          <p>The identity service does not connect to an SMS or email provider. The trusted app backend receives the six-digit proof from the API response and sends it through the app’s messaging service. A phone must be verified here before it can be used for MFA. This MFA phone is separate from a phone-registration account’s login phone; changing one does not change the other.</p>
         </Callout>
 
         <ApiEndpoint

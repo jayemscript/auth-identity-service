@@ -44,7 +44,9 @@ export class VerifyTokenService {
         `SELECT s.user_id AS user_id, s.application_id AS application_id, s.expires_at AS idle_expires_at,
           s.hard_expires_at AS hard_expires_at, s.revoked_at AS revoked_at, s.refresh_generation AS refresh_generation,
           a.slug AS app_slug, a.status AS app_status, c.status AS user_status, c.is_banned, c.ban_expires_at,
-          u.email_verified_at
+          CASE WHEN u.login_method = 'phone'
+            THEN u.login_phone_verified_at IS NOT NULL
+            ELSE u.email_verified_at IS NOT NULL END AS login_contact_verified
          FROM auth.sessions s
          JOIN identity.users u ON u.id = s.user_id AND u.application_id = s.application_id AND u.deleted_at IS NULL
          JOIN apps.applications a ON a.id = s.application_id
@@ -57,7 +59,7 @@ export class VerifyTokenService {
         state.app_slug !== input.appSlug ||
         state.app_status !== 'active' ||
         state.user_status !== 'active' ||
-        !state.email_verified_at ||
+        !state.login_contact_verified ||
         (state.is_banned &&
           (!state.ban_expires_at ||
             new Date(state.ban_expires_at) > new Date())) ||

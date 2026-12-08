@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, HttpCode, HttpStatus, Param, Post, Req, Res, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, HttpCode, HttpStatus, Param, Post, Req, Res, UseGuards } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { successResponse } from '../../../common';
 import { RequireAppCredentialOnly } from '../../../common/security/app-credential-only.decorator';
@@ -41,12 +41,14 @@ export class DeviceVerificationController {
       ipAddress: request.ip,
       deviceId: body.deviceId,
     });
+    if (credential.loginContact.method === 'phone')
+      throw new ForbiddenException('Email device verification is available only for email sign-in accounts. Use /v1/auth/login for phone sign-in.');
     const knownDeviceSession = await this.sessionFinalizer.execute({
       appId: credential.appId,
       appSlug: credential.appSlug,
       userId: credential.userId,
       credentialVersion: credential.credentialVersion,
-      expectedEmail: credential.email,
+      expectedLoginContact: credential.loginContact,
       identifierHash: credential.identifierHash,
       ipAddress: credential.ipAddress,
       deviceId: body.deviceId,
@@ -142,7 +144,7 @@ export class DeviceVerificationController {
         appSlug: this.appSlug(request),
         userId: claim.userId,
         credentialVersion: claim.credentialVersion,
-        expectedEmail: claim.recipientEmail,
+        expectedLoginContact: { method: 'email', value: claim.recipientEmail },
         ipAddress: request.ip,
         deviceId: body.deviceId,
         recordPasswordSuccess: true,

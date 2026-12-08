@@ -84,7 +84,7 @@ export class PasswordlessAuthController {
         appSlug: this.appSlug(request),
         userId: claim.userId,
         credentialVersion: claim.credentialVersion,
-        expectedEmail: claim.recipientEmail,
+        expectedLoginContact: { method: 'email', value: claim.recipientEmail },
         ipAddress: request.ip,
         deviceId: body.deviceId,
         staleStateIsConflict: true,

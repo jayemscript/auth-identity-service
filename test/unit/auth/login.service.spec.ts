@@ -122,6 +122,40 @@ describe('LoginService', () => {
     );
   });
 
+  it('authenticates phone accounts with their verified app-local login phone', async () => {
+    dataSource.query.mockImplementation((sql: string) => Promise.resolve(
+      sql.includes('apps.applications') ? [{ id: 'app-a' }] : [{
+        ...knownUser,
+        email: null,
+        login_method: 'phone',
+        login_phone_number: '+6591234567',
+      }],
+    ));
+    tx.query.mockImplementation((sql: string) => Promise.resolve(
+      sql.includes('apps.applications') ? [{ id: 'app-a' }] :
+      sql.includes('identity.users') ? [{
+        ...activeUser,
+        email: null,
+        login_method: 'phone',
+        login_phone_number: '+6591234567',
+        login_phone_verified_at: new Date(),
+      }] :
+      sql.includes('count(*)') ? [{ count: 0 }] : [],
+    ));
+
+    const result = await service.execute({
+      identifier: '+6591234567',
+      password: 'long-password',
+      appId: 'merchant',
+    });
+
+    expect(dataSource.query).toHaveBeenCalledWith(
+      expect.stringContaining('users.login_phone_number = $2'),
+      ['app-a', '+6591234567'],
+    );
+    expect(result).toMatchObject({ sessionId: expect.any(String), userName: 'Alex Rivera' });
+  });
+
   it('does not authenticate a matching identifier from a different app', async () => {
     dataSource.query.mockImplementation((sql: string, params?: unknown[]) =>
       Promise.resolve(sql.includes('apps.applications')

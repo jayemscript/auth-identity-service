@@ -14,7 +14,7 @@ describe('DeviceVerificationController', () => {
 
   const credential = {
     appId: 'app-a', appSlug: 'merchant', userId: 'user-a',
-    credentialVersion: '4', email: 'sam@example.com', identifierHash: 'a'.repeat(64),
+    credentialVersion: '4', loginContact: { method: 'email' as const, value: 'sam@example.com' }, identifierHash: 'a'.repeat(64),
     ipAddress: '192.0.2.5',
   };
   const body = {

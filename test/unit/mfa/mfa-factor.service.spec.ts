@@ -183,7 +183,7 @@ describe('MfaFactorService authorization rules', () => {
       {} as never,
     );
     jest.spyOn(mfa, 'lockAccountAndVerify').mockResolvedValue({
-      email: 'user@example.test', credentialVersion: '3',
+      loginIdentifier: 'user@example.test', credentialVersion: '3',
       session: { createdAt: new Date(), mfaVerifiedAt: new Date() },
     });
 
@@ -209,7 +209,7 @@ describe('MfaFactorService authorization rules', () => {
       {} as never,
     );
     jest.spyOn(mfa, 'lockAccountAndVerify').mockResolvedValue({
-      email: 'user@example.test', credentialVersion: '3',
+      loginIdentifier: 'user@example.test', credentialVersion: '3',
       session: { createdAt: new Date(), mfaVerifiedAt: new Date() },
     });
 

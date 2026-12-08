@@ -75,6 +75,6 @@ import { MfaPasskeyManagementController, MfaPasskeySignInController } from '../m
     AccountRecoveryApplyService,
     AccountUnlockApplyService,
   ],
-  exports: [EmailVerificationApplyService],
+  exports: [EmailVerificationApplyService, ChallengeCryptographyService],
 })
 export class ChallengesModule {}

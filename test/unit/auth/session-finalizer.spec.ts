@@ -58,7 +58,7 @@ describe('SessionFinalizerService', () => {
   it('does not create a session, record password success, or trust an observed device before proof', async () => {
     const result = await service.execute({
       appId: 'app-a', appSlug: 'merchant', userId: 'user-a', credentialVersion: '3',
-      expectedEmail: 'alex@example.test', identifierHash: 'a'.repeat(64),
+      expectedLoginContact: { method: 'email', value: 'alex@example.test' }, identifierHash: 'a'.repeat(64),
       deviceId: 'device_12345678901234567890', requireVerifiedDevice: true,
       recordPasswordSuccess: true,
     });
@@ -80,7 +80,7 @@ describe('SessionFinalizerService', () => {
 
     const result = await service.execute({
       appId: 'app-a', appSlug: 'merchant', userId: 'user-a', credentialVersion: '3',
-      expectedEmail: 'alex@example.test', identifierHash: 'a'.repeat(64), recordPasswordSuccess: true,
+      expectedLoginContact: { method: 'email', value: 'alex@example.test' }, identifierHash: 'a'.repeat(64), recordPasswordSuccess: true,
     });
 
     expect(result).toMatchObject({
@@ -94,7 +94,7 @@ describe('SessionFinalizerService', () => {
   it('rejects a passwordless completion after the credential version changes', async () => {
     await expect(service.execute({
       appId: 'app-a', appSlug: 'merchant', userId: 'user-a', credentialVersion: '2',
-      expectedEmail: 'alex@example.test',
+      expectedLoginContact: { method: 'email', value: 'alex@example.test' },
     })).rejects.toBeInstanceOf(UnauthorizedException);
     expect(tx.query).not.toHaveBeenCalledWith(expect.stringContaining('INSERT INTO auth.sessions'), expect.anything());
   });
@@ -102,7 +102,7 @@ describe('SessionFinalizerService', () => {
   it('marks a device verified in the same transaction that creates the session', async () => {
     const result = await service.execute({
       appId: 'app-a', appSlug: 'merchant', userId: 'user-a', credentialVersion: '3',
-      expectedEmail: 'alex@example.test', deviceId: 'device_12345678901234567890',
+      expectedLoginContact: { method: 'email', value: 'alex@example.test' }, deviceId: 'device_12345678901234567890',
       recordPasswordSuccess: true, markDeviceVerified: true,
     });
 
@@ -126,7 +126,7 @@ describe('SessionFinalizerService', () => {
 
     const result = await service.execute({
       appId: 'app-a', appSlug: 'merchant', userId: 'user-a', credentialVersion: '3',
-      expectedEmail: 'alex@example.test', deviceId: 'device_12345678901234567890',
+      expectedLoginContact: { method: 'email', value: 'alex@example.test' }, deviceId: 'device_12345678901234567890',
       recordPasswordSuccess: true, requireVerifiedDevice: true,
     });
 

@@ -236,6 +236,8 @@ export class ChallengeIssueService {
         [body.userId, input.appId],
       );
       if (!row) throw new ForbiddenException('No active account was found for this app.');
+      if (!row.email)
+        throw new ConflictException('This account has no email address to verify.');
       if (row.email_verified_at)
         throw new ConflictException('This email address is already verified.');
       userId = row.user_id;

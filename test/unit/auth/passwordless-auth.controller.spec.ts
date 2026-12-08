@@ -75,7 +75,7 @@ describe('PasswordlessAuthController', () => {
     }));
     expect(finalizer.execute).toHaveBeenCalledWith(expect.objectContaining({
       appId: 'app-a', appSlug: 'merchant', userId: 'user-a',
-      credentialVersion: '4', expectedEmail: 'sam@example.com',
+      credentialVersion: '4', expectedLoginContact: { method: 'email', value: 'sam@example.com' },
     }));
     expect(res.setHeader).toHaveBeenCalledWith('Cache-Control', 'no-store');
   });

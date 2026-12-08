@@ -23,9 +23,10 @@ export default function AuthApiPage() {
       <div className="space-y-6">
         <p className="text-sm leading-7 text-muted-foreground">App endpoints require the registered app slug in <code>X-App-Id</code> and that app's active key in <code>X-API-Key</code>. Keys are not divided into operation scopes. See the <Link className="underline decoration-primary/50 underline-offset-4 hover:text-foreground" href="/docs/api">API Reference overview</Link> for the common headers and response format.</p>
         <Callout title="Typical sign-in flow">
-          <p>Register or seed an account in this app, verify its email, and call login. Save the access token, refresh token, and session ID after sign-in completes. Each account belongs to one app. Send the access token as a Bearer token to list or revoke sessions. When access expires, send the refresh token to refresh and replace both tokens with the returned pair.</p>
+          <p>Register or seed an account in this app, verify its sign-in contact, and call login. Email accounts use their email or username. Phone-registration accounts use their verified E.164 login phone or username. Save the access token, refresh token, and session ID after sign-in completes. Each account belongs to one app. Send the access token as a Bearer token to list or revoke sessions. When access expires, send the refresh token to refresh and replace both tokens with the returned pair.</p>
           <p className="mt-2">Sessions use shared defaults: access tokens last 15 minutes, idle sessions expire after 7 days without refresh, and sessions have a 30-day hard limit. A fourth active login removes the session that was refreshed least recently. IP binding is off and refresh-token reuse detection is on.</p>
           <p className="mt-2">Apps may also offer <Link className="underline decoration-primary/50 underline-offset-4 hover:text-foreground" href="/docs/api/challenges/passwordless-login">passwordless sign-in</Link> or use <Link className="underline decoration-primary/50 underline-offset-4 hover:text-foreground" href="/docs/api/challenges/device-verification">new-device verification</Link> for password sign-in.</p>
+          <p className="mt-2">The email-based new-device challenge is for email-login accounts. Phone-login accounts use the standard login route and still complete enrolled MFA. The login phone is separate from an SMS MFA phone.</p>
           <p className="mt-2"><Link className="underline decoration-primary/50 underline-offset-4 hover:text-foreground" href="/docs/api/auth/sessions">Continue to Auth sessions →</Link></p>
         </Callout>
 
@@ -48,16 +49,16 @@ export default function AuthApiPage() {
           method="POST"
           path="/v1/auth/login"
           title="Sign in"
-          summary="Authenticate with an email address or username and password. The optional deviceId is a 22–128 character base64url identifier supplied by the consuming app."
+          summary="Authenticate an email account with email or username, or a phone account with its verified E.164 phone number or username, and a password. The optional deviceId is supplied by the consuming app."
           authorization="The active app credential for the app in X-App-Id."
           request="Send the account identifier and exact password. deviceId is optional."
           requestExample={`{
-  "identifier": "sam@example.com",
+  "identifier": "+6591234567",
   "password": "replace-with-password",
   "deviceId": "device_1234567890abcdef"
 }`}
           requestFields={[
-            { field: "identifier", example: "sam@example.com", description: "The user's email address or username. The service trims spaces and converts it to lowercase before looking up the account." },
+            { field: "identifier", example: "+6591234567", description: "For an email account, use its email or username. For a phone-registration account, use its verified E.164 login phone or username. A profile or SMS MFA phone is not a login identifier. The service trims spaces and converts the value to lowercase." },
             { field: "password", example: "replace-with-password", description: "The exact password the user chose. It is checked as supplied and must be at most 128 characters." },
             { field: "deviceId", example: "device_1234567890abcdef", description: "Optional stable identifier from the consuming app. When supplied, it must contain 22–128 letters, digits, underscores, or hyphens." },
           ]}
@@ -73,11 +74,11 @@ export default function AuthApiPage() {
     "refreshTokenExpiresAt": "<ISO date-time>"
   }
 }`}
-          errors={["400 · Required fields or request values are invalid.", "401 · App, account, or password is invalid, or the account email is not verified. Unknown accounts, wrong passwords, and active login locks receive the same response.", "403 · The app or account is unavailable. If the password matches a deleted account, code ACCOUNT_DELETED includes details.deletedAt; no session is created.", "429 · The per-app and IP login limit or shared service limit was reached. Retry-After gives the wait in seconds.", "503 · Sign-in could not be completed temporarily."]}
+          errors={["400 · Required fields or request values are invalid.", "401 · App, account, or password is invalid, or the account's email or login phone is not verified. Unknown accounts, wrong passwords, and active login locks receive the same response.", "403 · The app or account is unavailable. If the password matches a deleted account, code ACCOUNT_DELETED includes details.deletedAt; no session is created.", "429 · The per-app and IP login limit or shared service limit was reached. Retry-After gives the wait in seconds.", "503 · Sign-in could not be completed temporarily."]}
           rateLimit={loginLimit}
           curl={`curl --request POST 'http://localhost:7000/v1/auth/login' \\
   ${appHeaders} \\
-  --data '{"identifier":"sam@example.com","password":"replace-with-password","deviceId":"device_1234567890abcdef"}'`}
+  --data '{"identifier":"+6591234567","password":"replace-with-password","deviceId":"device_1234567890abcdef"}'`}
         />
 
         <ApiEndpoint
@@ -159,7 +160,7 @@ export default function AuthApiPage() {
   "message": "You have been signed out.",
   "data": { "revoked": 1 }
 }`}
-          errors={["401 · The access token or session is invalid, expired, revoked, or the account email is not verified.", "403 · The token belongs to another app or account.", "429 · The shared rate limit was reached."]}
+          errors={["401 · The access token or session is invalid, expired, revoked, or the account's sign-in contact is not verified.", "403 · The token belongs to another app or account.", "429 · The shared rate limit was reached."]}
           rateLimit={defaultLimit}
           curl={`curl --request POST 'http://localhost:7000/v1/auth/logout' \\
   ${appHeaders} \\

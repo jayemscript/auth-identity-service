@@ -13,13 +13,14 @@ const relationships = [
   ["identity.users", "identity.user_configs", "user_id"],
   ["identity.users", "auth.sessions", "user_id + application_id"],
   ["identity.users", "challenges.otp_challenges", "user_id + application_id"],
+  ["apps.applications", "auth.phone_registration_challenges", "application_id + phone_number"],
   ["apps.applications", "apps.application_credentials", "application_id"],
 ];
 
 export default function DatabasePage() {
   return (
     <DocsPage
-      description="PostgreSQL stores independent local accounts for each application. TypeORM applies the migration baselines to a fresh database."
+      description="PostgreSQL stores independent local accounts for each application. TypeORM applies ordered baselines and forward migrations."
       title="Database and ERD Design"
     >
       <div className="space-y-10">
@@ -44,7 +45,8 @@ export default function DatabasePage() {
         </DocSection>
 
         <DocSection title="One identity per app">
-          <p>`identity.users` stores a local account with its required `application_id`, email, username, verification status, and deletion state. Email and username are unique within an app, so the same person can use different passwords and account details in separate apps.</p>
+          <p>`identity.users` stores a local account with its required `application_id`, sign-in method, verification status, and deletion state. Email may be null for phone registration. Email and username are unique within an app, and the login phone has its own app-local unique index, so the same identifiers can exist in separate apps.</p>
+          <p>`login_method` selects the contact the service checks before issuing or continuing a session. Email accounts use `email_verified_at`; phone-registration accounts use `login_phone_number` and `login_phone_verified_at`. The profile and SMS MFA phone fields are separate from the login phone.</p>
           <p>`identity.accounts` stores the password credential for that local account. `identity.user_configs` stores its ban and account-status fields. Each account row itself belongs to one app, so no separate membership record is needed.</p>
         </DocSection>
 
@@ -56,6 +58,7 @@ export default function DatabasePage() {
         <DocSection title="Local sessions and challenges">
           <p>`auth.sessions` references the local user and application. Login, refresh, token verification, and self-service session routes all check the matching application.</p>
           <p>`challenges.otp_challenges` stores OTP digests and account bindings. Token proofs and action tokens remain in process memory. Email verification is recorded on the app-local user.</p>
+          <p>`auth.phone_registration_challenges` stores SMS signup code digests before the user exists. The service returns the proof to the trusted app backend, which owns delivery. Successful code verification and account creation share one transaction.</p>
           <Callout title="Business access stays with the app">
             <p>This service authenticates local accounts. Each consuming app continues to manage its own business roles and permissions.</p>
           </Callout>
@@ -63,7 +66,7 @@ export default function DatabasePage() {
 
         <DocSection title="Supporting schemas">
           <p>The migrations also define `security` records for audit, login attempts, lockouts, and app security rules, plus `events` records for app events and webhook subscriptions. The `challenges` schema stores verification and other challenge state.</p>
-          <p>For the new model, use the consolidated baselines with a fresh database, then apply them with `make run_migration`.</p>
+          <p>Fresh databases apply the baselines and forward migrations in order. Existing databases on the current baseline chain apply later changes with `make run_migration` and do not need rebootstrap.</p>
         </DocSection>
       </div>
     </DocsPage>

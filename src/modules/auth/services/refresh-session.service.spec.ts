@@ -28,7 +28,7 @@ describe('RefreshSessionService', () => {
       generation: 2,
       idleExpiry: new Date(now.getTime() + 60_000),
       hardExpiry: new Date(now.getTime() + 30 * 24 * 60 * 60_000),
-      email_verified_at: now,
+      login_contact_verified: true,
       application_id: 'app-1',
       slug: 'shop',
       ...overrides,
@@ -81,7 +81,7 @@ describe('RefreshSessionService', () => {
   it('rejects unverified accounts before rotating a session', async () => {
     transactionQuery.mockImplementation((sql: string) => Promise.resolve(
       sql.includes('FROM apps.applications') ? [{ id: 'app-1' }] :
-      sql.includes('FROM auth.sessions') ? [sessionRow({ email_verified_at: null })] : [],
+      sql.includes('FROM auth.sessions') ? [sessionRow({ login_contact_verified: false })] : [],
     ));
     await expect(service.execute('old-refresh', 'shop')).rejects.toBeInstanceOf(
       UnauthorizedException,

@@ -74,7 +74,7 @@ export class MfaFactorService {
       );
       return {
         enrollmentId: String(enrollment.enrollment_id),
-        otpauthUri: this.cryptography.totpUri(secret, input.appSlug, account.email),
+        otpauthUri: this.cryptography.totpUri(secret, input.appSlug, account.loginIdentifier),
         expiresAt: expiresAt.toISOString(),
       };
     }), 'TOTP enrollment is temporarily unavailable.');
@@ -391,7 +391,8 @@ export class MfaFactorService {
 
   async lockAccountAndVerify(manager: QueryManager, input: IdentityContext, password: string) {
     const [account] = await manager.query(
-      `SELECT u.email::text AS email, u.credential_version,
+      `SELECT COALESCE(u.email::text, u.login_phone_number) AS login_identifier,
+              u.credential_version,
               credential.password_hash, s.created_at AS session_created_at,
               s.mfa_verified_at, s.revoked_at, s.expires_at AS session_expires_at,
               s.hard_expires_at, c.status, c.is_banned, c.ban_expires_at,
@@ -418,7 +419,7 @@ export class MfaFactorService {
     }
     if (!passwordValid) throw new UnauthorizedException('The current password is incorrect.');
     return {
-      email: String(account.email).trim().toLowerCase(),
+      loginIdentifier: String(account.login_identifier).trim().toLowerCase(),
       credentialVersion: String(account.credential_version ?? 0),
       session: {
         createdAt: new Date(account.session_created_at),

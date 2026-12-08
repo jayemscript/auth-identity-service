@@ -13,6 +13,7 @@ type ChallengePurposeDoc = {
   issueRecipient: string;
   issueProof: string;
   issueMeaning: string;
+  issueErrors?: string[];
   issueAuthorization: string;
   issueRequiresSession: boolean;
   applyMethod: HttpMethod;
@@ -42,7 +43,8 @@ export const CHALLENGE_PURPOSE_DOCS = {
     issueBody: { userId: "replace-with-user-id", method: "otp" },
     issueRecipient: "user@example.test",
     issueProof: "123456",
-    issueMeaning: "The proof and account email are returned to the trusted caller. The user's email is still unverified.",
+    issueMeaning: "The proof and account email are returned to the trusted caller. The user's email is still unverified. A phone-only account has no email address to verify.",
+    issueErrors: ["409 · This account has no email address to verify, or its email is already verified."],
     issueAuthorization: "Use the credential for this app.",
     issueRequiresSession: false,
     applyMethod: "PUT",
@@ -277,6 +279,7 @@ export function ChallengePurposeDoc({
   next?: { title: string; href: string };
 }) {
   const challenge = CHALLENGE_PURPOSE_DOCS[slug];
+  const issueErrors = "issueErrors" in challenge ? challenge.issueErrors ?? [] : [];
   const challengeId = challenge.defaultMethod === "otp" ? actionId : tokenId;
   const proof = challenge.defaultMethod === "otp" ? "123456" : "replace-with-token-from-issue";
   const issuePath = `/v1/challenges/${challenge.slug}`;
@@ -338,7 +341,7 @@ export function ChallengePurposeDoc({
               recipientEmail: challenge.issueRecipient,
             },
           })}
-          errors={["400 · The purpose, method, or request body is invalid.", ...sharedErrors]}
+          errors={["400 · The purpose, method, or request body is invalid.", ...issueErrors, ...sharedErrors]}
           curl={makeCurl("POST", issuePath, challenge.issueBody, challenge.issueRequiresSession)}
         />
 

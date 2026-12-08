@@ -22,6 +22,22 @@ const DELETE_EXPIRED_OTP_CHALLENGES = `
   )
   SELECT count(*)::int AS deleted_count FROM deleted`;
 
+const DELETE_EXPIRED_PHONE_REGISTRATION_CHALLENGES = `
+  WITH expired AS (
+    SELECT challenge_id
+    FROM auth.phone_registration_challenges
+    WHERE expires_at < now() OR consumed_at < now() - interval '1 day'
+    ORDER BY expires_at, challenge_id
+    LIMIT $1
+    FOR UPDATE SKIP LOCKED
+  ), deleted AS (
+    DELETE FROM auth.phone_registration_challenges challenge
+    USING expired
+    WHERE challenge.challenge_id = expired.challenge_id
+    RETURNING 1
+  )
+  SELECT count(*)::int AS deleted_count FROM deleted`;
+
 const DELETE_EXPIRED_MFA_ENROLLMENTS = `
   WITH expired AS (
     SELECT enrollment_id FROM auth.mfa_enrollments
@@ -252,6 +268,20 @@ export class RetentionJobsService {
       expiredOtpChallengesDeleted: await this.archiveInBatches(
         manager,
         DELETE_EXPIRED_OTP_CHALLENGES,
+      ),
+    }));
+  }
+
+  @Cron('52 * * * *', {
+    name: 'cleanup-expired-phone-registration-challenges',
+    timeZone: 'UTC',
+    waitForCompletion: true,
+  })
+  cleanupExpiredPhoneRegistrationChallenges(): Promise<void> {
+    return this.jobs.run('cleanup-expired-phone-registration-challenges', async (manager) => ({
+      expiredPhoneRegistrationChallengesDeleted: await this.archiveInBatches(
+        manager,
+        DELETE_EXPIRED_PHONE_REGISTRATION_CHALLENGES,
       ),
     }));
   }

@@ -25,7 +25,7 @@ export class LoginService {
       appSlug: credential.appSlug,
       userId: credential.userId,
       credentialVersion: credential.credentialVersion,
-      expectedEmail: credential.email,
+      expectedLoginContact: credential.loginContact,
       identifierHash: credential.identifierHash,
       ipAddress: credential.ipAddress,
       deviceId: credential.deviceId,

@@ -60,8 +60,8 @@ export class MfaPasskeyService {
         const generated = await generateRegistrationOptions({
           rpName: input.appSlug,
           rpID: config.rpId,
-          userName: account.email,
-          userDisplayName: account.email,
+          userName: account.loginIdentifier,
+          userDisplayName: account.loginIdentifier,
           userID: Buffer.from(input.userId, 'utf8'),
           timeout: 5 * 60_000,
           attestationType: 'none',
@@ -209,7 +209,7 @@ export class MfaPasskeyService {
     let pending: Record<string, any> | undefined;
     try {
       [pending] = await this.dataSource.query(
-        `SELECT p.id, p.user_id, p.credential_version, p.expires_at, u.email::text AS email
+        `SELECT p.id, p.user_id, p.credential_version, p.expires_at
          FROM auth.mfa_pending_signins p
          JOIN identity.users u ON u.id = p.user_id AND u.application_id = p.application_id
            AND u.deleted_at IS NULL AND u.credential_version = p.credential_version

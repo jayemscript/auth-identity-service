@@ -20,7 +20,7 @@ export interface SessionFinalizationInput {
   appSlug: string;
   userId: string;
   credentialVersion: string;
-  expectedEmail?: string;
+  expectedLoginContact?: { method: 'email' | 'phone'; value: string };
   identifierHash?: string;
   ipAddress?: string;
   deviceId?: string;
@@ -152,7 +152,9 @@ export class SessionFinalizerService {
 
       const [user] = await tx.query(
         `SELECT users.id, users.name, users.email::text AS email,
-                users.credential_version, users.email_verified_at,
+                users.login_method, users.login_phone_number,
+                users.login_phone_verified_at, users.credential_version,
+                users.email_verified_at,
                 config.status, config.is_banned, config.ban_expires_at
          FROM identity.users users
          JOIN identity.user_configs config ON config.user_id = users.id
@@ -170,8 +172,15 @@ export class SessionFinalizerService {
           throw new ConflictException('The account credentials changed after proof verification. Request a new challenge.');
         throw new UnauthorizedException('The email, username, or password is incorrect.');
       }
-      if (input.expectedEmail && String(user.email).trim().toLowerCase() !== input.expectedEmail.trim().toLowerCase())
-        throw new ConflictException('The account email changed. Request a new challenge.');
+      const loginMethod = user.login_method === 'phone' ? 'phone' : 'email';
+      const loginContact = loginMethod === 'phone' ? user.login_phone_number : user.email;
+      const loginContactVerifiedAt = loginMethod === 'phone'
+        ? user.login_phone_verified_at
+        : user.email_verified_at;
+      if (input.expectedLoginContact &&
+          (input.expectedLoginContact.method !== loginMethod ||
+            String(loginContact ?? '').trim().toLowerCase() !== input.expectedLoginContact.value.trim().toLowerCase()))
+        throw new ConflictException('The account sign-in contact changed. Request a new challenge.');
       if (
         user.status !== 'active' ||
         (user.is_banned && (!user.ban_expires_at || new Date(user.ban_expires_at) > nowDate))
@@ -180,10 +189,12 @@ export class SessionFinalizerService {
           throw new ConflictException('The account is no longer eligible after proof verification.');
         throw new UnauthorizedException('This account is currently unavailable. Contact the app administrator for help.');
       }
-      if (!user.email_verified_at && input.staleStateIsConflict)
-        throw new ConflictException('The account email is no longer verified. Request a new challenge.');
-      if (!user.email_verified_at)
-        throw new UnauthorizedException('Verify your email address before signing in to this app.');
+      if (!loginContactVerifiedAt && input.staleStateIsConflict)
+        throw new ConflictException('The account sign-in contact is no longer verified. Request a new challenge.');
+      if (!loginContactVerifiedAt)
+        throw new UnauthorizedException(loginMethod === 'phone'
+          ? 'Verify your phone number before signing in to this app.'
+          : 'Verify your email address before signing in to this app.');
 
       if (input.ipAddress)
         await this.securityRules.checkIp(tx, {

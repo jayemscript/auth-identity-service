@@ -15,6 +15,8 @@
 
 No account linking or SSO is included. Two accounts that happen to represent the same person remain independent.
 
+This S01 design covers email-based password reset, unlock, deletion, recovery, and email changes. Phone-only signup and sign-in are documented in the registration and authentication APIs. Phone changes and recovery for lost or reassigned login numbers remain a separate release.
+
 ## Account ownership rule
 
 Each identity lookup and mutation uses both the user ID and the credential's application ID. The database requires an application ID on every user and uses composite foreign keys to keep sessions and OTP rows attached to the same app-owned user.

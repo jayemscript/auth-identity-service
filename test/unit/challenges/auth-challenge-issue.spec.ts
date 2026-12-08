@@ -1,3 +1,4 @@
+import { ConflictException } from '@nestjs/common';
 import { ChallengeIssueService } from '../../../src/modules/challenges/services/challenge-issue.service';
 
 describe('S02 challenge issuance functions', () => {
@@ -82,6 +83,20 @@ describe('S02 challenge issuance functions', () => {
     })).rejects.toMatchObject({ status: 403 });
 
     expect(rateLimits.consume).toHaveBeenCalledTimes(1);
+    expect(otpRepository.replace).not.toHaveBeenCalled();
+    expect(store.issueToken).not.toHaveBeenCalled();
+  });
+
+  it('does not issue email verification proof to a phone-only account without an email', async () => {
+    dataSource.query.mockResolvedValueOnce([{
+      user_id: 'user-phone', email: null, credential_version: '4', email_verified_at: null,
+    }]);
+
+    await expect(service.execute({
+      purpose: 'email-verification', appId: 'app-a', appSlug: 'merchant',
+      body: { userId: 'user-phone', method: 'otp' },
+    })).rejects.toBeInstanceOf(ConflictException);
+
     expect(otpRepository.replace).not.toHaveBeenCalled();
     expect(store.issueToken).not.toHaveBeenCalled();
   });

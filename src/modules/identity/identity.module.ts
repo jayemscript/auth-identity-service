@@ -8,6 +8,8 @@ import { SecurityModule } from '../security';
 import { EventsModule } from '../events/events.module';
 import { AuthModule } from '../auth/auth.module';
 import { ChallengesModule } from '../challenges';
+import { IssuePhoneRegistrationService } from './services/issue-phone-registration.service';
+import { CompletePhoneRegistrationService } from './services/complete-phone-registration.service';
 
 @Module({
   imports: [SecurityModule, EventsModule, AuthModule, ChallengesModule],
@@ -18,6 +20,8 @@ import { ChallengesModule } from '../challenges';
   providers: [
     RegisterUserService,
     CheckAppAccessService,
+    IssuePhoneRegistrationService,
+    CompletePhoneRegistrationService,
     ApiKeyGuard,
   ],
 })

@@ -18,7 +18,7 @@ export interface VerifiedPasswordCredential {
   appId: string;
   appSlug: string;
   userId: string;
-  email: string;
+  loginContact: { method: 'email' | 'phone'; value: string };
   credentialVersion: string;
   identifierHash: string;
   ipAddress?: string;
@@ -66,14 +66,17 @@ export class PasswordCredentialService {
     if (!app) throw new UnauthorizedException('This app could not be found or is currently unavailable.');
 
     const [user] = await this.dataSource.query(
-      `SELECT users.id, users.credential_version,
-              users.email::text AS email, users.email_verified_at, users.deleted_at,
+      `SELECT users.id, users.credential_version, users.login_method,
+              users.email::text AS email, users.login_phone_number, users.deleted_at,
               credential.password_hash
        FROM identity.users users
        LEFT JOIN identity.accounts credential
          ON credential.user_id = users.id AND credential.provider_id = 'credential'
        WHERE users.application_id = $1
-         AND (users.email = $2::citext OR users.username = $2::citext)
+         AND ((users.login_method = 'email'
+               AND (users.email = $2::citext OR users.username = $2::citext))
+           OR (users.login_method = 'phone'
+               AND (users.login_phone_number = $2 OR users.username = $2::citext)))
        LIMIT 1`,
       [app.id, identifier],
     );
@@ -125,11 +128,19 @@ export class PasswordCredentialService {
       });
     }
 
+    const loginMethod = user.login_method === 'phone' ? 'phone' : 'email';
+    const loginContactValue = loginMethod === 'phone' ? user.login_phone_number : user.email;
+    if (typeof loginContactValue !== 'string' || !loginContactValue)
+      throw new ServiceUnavailableException('Sign-in is temporarily unavailable.');
+
     return {
       appId: app.id,
       appSlug: input.appId.toLowerCase(),
       userId: String(user.id),
-      email: String(user.email).trim().toLowerCase(),
+      loginContact: {
+        method: loginMethod,
+        value: String(loginContactValue).trim().toLowerCase(),
+      },
       credentialVersion: String(user.credential_version ?? 0),
       identifierHash,
       ...(input.ipAddress ? { ipAddress: input.ipAddress } : {}),

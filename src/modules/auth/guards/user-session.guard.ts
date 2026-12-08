@@ -63,7 +63,9 @@ export class UserSessionGuard implements CanActivate {
          WHERE s.id = $1 AND s.user_id = $2 AND s.deleted_at IS NULL
          AND s.revoked_at IS NULL AND s.expires_at > now()
          AND s.hard_expires_at > now() AND a.status = 'active'
-         AND u.application_id = a.id AND u.email_verified_at IS NOT NULL
+         AND u.application_id = a.id
+         AND ((u.login_method = 'email' AND u.email_verified_at IS NOT NULL)
+           OR (u.login_method = 'phone' AND u.login_phone_verified_at IS NOT NULL))
          AND c.status = 'active' AND (NOT c.is_banned OR c.ban_expires_at <= now())
          `,
         [claims.sid, claims.sub],

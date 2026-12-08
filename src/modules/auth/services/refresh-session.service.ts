@@ -36,7 +36,9 @@ export class RefreshSessionService {
       await tx.query(`SELECT id FROM apps.applications WHERE slug = $1 FOR UPDATE`, [appSlug]);
       const [session] = await tx.query(
         `SELECT s.refresh_generation AS generation, s.expires_at AS "idleExpiry", s.hard_expires_at AS "hardExpiry",
-          u.email_verified_at,
+          CASE WHEN u.login_method = 'phone'
+            THEN u.login_phone_verified_at IS NOT NULL
+            ELSE u.email_verified_at IS NOT NULL END AS login_contact_verified,
           a.id AS application_id, a.slug FROM auth.sessions s
          JOIN identity.users u ON u.id = s.user_id AND u.application_id = s.application_id AND u.deleted_at IS NULL
          JOIN apps.applications a ON a.id = s.application_id
@@ -47,7 +49,7 @@ export class RefreshSessionService {
          FOR UPDATE OF a, c, u, s`,
         [claims.sid, claims.sub],
       );
-      if (!session || !session.email_verified_at || session.slug !== claims.aud || new Date(session.idleExpiry) <= now || new Date(session.hardExpiry) <= now)
+      if (!session || !session.login_contact_verified || session.slug !== claims.aud || new Date(session.idleExpiry) <= now || new Date(session.hardExpiry) <= now)
         throw new UnauthorizedException('This refresh token is no longer valid. Please sign in again.');
 
       if (claims.generation! > session.generation)

@@ -14,6 +14,7 @@ erDiagram
   USER ||--|| USER_CONFIG : has
   USER ||--o{ SESSION : opens
   USER ||--o{ OTP_CHALLENGE : verifies
+  APPLICATION ||--o{ PHONE_REGISTRATION_CHALLENGE : scopes
   APPLICATION ||--o{ USER_DEVICE : scopes
   USER ||--o{ USER_DEVICE : recognizes
   APPLICATION ||--o{ DOMAIN_EVENT : records
@@ -36,6 +37,9 @@ erDiagram
     text id PK
     uuid application_id FK
     citext email
+    text login_method
+    text login_phone_number
+    timestamptz login_phone_verified_at
     citext username
     boolean email_verified
     bigint credential_version
@@ -69,6 +73,15 @@ erDiagram
     text proof_digest
     timestamptz expires_at
   }
+  PHONE_REGISTRATION_CHALLENGE {
+    text challenge_id PK
+    uuid application_id FK
+    text phone_number
+    text code_digest
+    smallint attempt_count
+    timestamptz expires_at
+    timestamptz consumed_at
+  }
   USER_DEVICE {
     uuid id PK
     uuid application_id FK
@@ -96,11 +109,12 @@ erDiagram
 | --- | --- |
 | apps.applications | Registered REST client apps. Slugs are unique and app definitions are append-only. |
 | apps.application_credentials | Stores a hash of the active app key. A partial unique index allows only one unrevoked credential per app. Rotation revokes the previous key and inserts a replacement in one transaction. |
-| identity.users | One app-local account. A required application_id and unique (application_id, email) and (application_id, username) constraints allow duplicate identifiers across different apps while preventing duplicates inside one app. Soft-deleted identifiers remain reserved for eligible recovery. |
+| identity.users | One app-local account. Email is nullable for phone signup. `login_method` selects email or phone verification; `login_phone_number` and its verification timestamp are separate from the profile/MFA phone fields. Email, username, and login phone are unique within an app, allowing duplicates across apps. Soft-deleted identifiers remain reserved for eligible recovery. |
 | identity.accounts | Stores the password credential for a local user. A partial unique index allows one credential-provider row per user. |
 | identity.user_configs | Stores status, bans, and account creation metadata. |
 | auth.sessions | Each row includes application_id and user_id. Composite foreign keys prevent a session from belonging to a different app than its user. |
 | challenges.otp_challenges | Stores OTP digests, attempt count, expiry, purpose, target, and optional session binding. A unique app/purpose/user key allows one current OTP for each operation. |
+| auth.phone_registration_challenges | Stores pre-account signup OTP digests, attempt count, expiry, and app/phone binding. A unique app/phone key allows only one current code for that number in that app. |
 | security.user_devices | Stores app-local device digests. Composite keys bind each device to its local user. |
 | events.domain_events and events.webhook_deliveries | Store app-scoped event payloads and delivery state with a unique endpoint/event pair. Event names are checked against the service's TypeScript constant. |
 
@@ -110,10 +124,10 @@ Opaque token proofs and action tokens are stored only in bounded process memory.
 
 IP and email-domain allow/deny rules remain application-specific. Authentication settings, email verification, and session defaults are shared across apps. There are no app policy entries, credential scopes, or user-to-app membership grants.
 
-Shared session defaults are three active sessions per local account, a 15-minute access token, a seven-day idle lifetime, a 30-day hard lifetime, and refresh-token reuse detection. Email verification is required before every account can sign in.
+Shared session defaults are three active sessions per local account, a 15-minute access token, a seven-day idle lifetime, a 30-day hard lifetime, and refresh-token reuse detection. The selected sign-in contact must be verified: email for email accounts and login phone for phone-registration accounts. SMS MFA enrollment uses a separate phone and does not change the login contact.
 
-## Fresh database migration baseline
+## Migration order
 
-The repository now has two ordered baselines: the first creates apps, app-local users, credentials, and sessions; the second creates challenges, security, and events. This replaces the old migration history. It is intended for a fresh database and cannot upgrade a database that already ran the prior migration chain.
+The repository has two ordered baselines followed by forward migrations. The baselines create apps, app-local users, credentials, sessions, challenges, security, and events. Forward migrations add later features without requiring rebootstrap; `1764000000010-PhoneRegistration` makes email nullable, adds app-local login-phone state, and creates the pre-account signup OTP table.
 
-Apply migrations only after creating a fresh database. Do not run this baseline against an existing database containing the old schema or migration records.
+Fresh databases apply the baselines and all forward migrations in order. Databases already on the current baseline chain can apply the new phone-registration migration with `make run_migration`; no rebootstrap is required.
