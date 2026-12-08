@@ -287,8 +287,8 @@ export function SiteHeader() {
           <span className="w-fit shrink-0 rounded-full border border-amber-600/25 bg-amber-500/10 px-2 py-1 text-[0.65rem] font-bold uppercase tracking-[0.12em] text-amber-900 dark:text-amber-200">
             Early development
           </span>
-          <span aria-label="Service version 1.0.7" className="w-fit shrink-0 rounded-full border border-border bg-background/70 px-2 py-1 font-mono text-[0.65rem] text-muted-foreground">
-            v1.0.7
+          <span aria-label="Service version 1.0.11" className="w-fit shrink-0 rounded-full border border-border bg-background/70 px-2 py-1 font-mono text-[0.65rem] text-muted-foreground">
+            v1.0.11
           </span>
           <p className="text-xs leading-5 text-muted-foreground">
             Expect issues, errors, bugs, and security vulnerabilities.

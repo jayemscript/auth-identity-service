@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.0.11 — Invitation email verification
+
+- Added a token-only invitation challenge that verifies control of the email address for one invitation in one app.
+- Added `POST /v1/challenges/invitation` and `POST /v1/challenges/invitation/:challengeId/verify`. Verification returns the invitation ID, normalized recipient email, and verification time directly.
+- Bound proofs to the app, invitation ID, and email; proofs expire after 15 minutes, allow five attempts, and are consumed once. Reissuing affects only the matching app invitation.
+- Kept invitation records, link creation, email delivery, registration or sign-in, and membership decisions in the consuming app. No database migration or messaging integration is required.
+- Added the S04 specification and a paginated API reference page with cURL and Postman walkthroughs.
+
 ## v1.0.10 — Phone registration and sign-in
 
 - Added phone registration with `POST /v1/registration/phone/issue` and `/phone/complete`. Signup codes are stored as keyed digests, expire after five minutes, allow five attempts, and are consumed in the account-creation transaction.

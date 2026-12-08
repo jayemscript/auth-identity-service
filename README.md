@@ -1,6 +1,6 @@
 # Auth and Identity Service
 
-**Version:** v1.0.10 · **License:** MIT
+**Version:** v1.0.11 · **License:** MIT
 
 One REST API for authentication and identity across your apps. This headless service manages app-local accounts, sign-in, sessions, MFA, and app credentials, using PostgreSQL for storage and TypeORM for data access. Each account belongs to one app, so matching emails, usernames, or login phone numbers in different apps remain independent. There are no per-app policy entries or per-credential operation scopes. Bring your own frontend and keep business roles and permissions in each app.
 
@@ -12,6 +12,10 @@ One REST API for authentication and identity across your apps. This headless ser
 - **MFA:** Accounts can enroll TOTP, SMS, and passkeys together, then choose an enrolled method or a single-use backup code at sign-in.
 
 The consuming app owns SMS and email delivery and builds any links. The identity service returns challenge proof to the trusted app backend; it does not connect to a mail or SMS provider. A profile phone or SMS MFA phone is separate from a phone account's login phone.
+
+## Invitation email verification
+
+Use `POST /v1/challenges/invitation` to issue a one-use token proving that an invitee controls the email address for one invitation in one app. Verify it with `POST /v1/challenges/invitation/:challengeId/verify`; no account or user session is needed, so verification can happen before registration. The identity service returns the verified invitation ID and email. The consuming app owns invitation records, links, delivery, registration or sign-in, and any access or membership it grants.
 
 ## Quick start
 
