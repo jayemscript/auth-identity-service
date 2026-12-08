@@ -14,6 +14,7 @@ import { PublishDomainEventService } from '../events/services/publish-domain-eve
 import { RateLimitService } from '../rate-limiter/rate-limit.service';
 import { MfaCryptographyService } from './mfa-cryptography.service';
 import { MfaThrottledException } from './mfa-throttled.exception';
+import { unwrapQueryRows } from '../../common/database';
 
 type QueryManager = Pick<EntityManager, 'query'>;
 type IdentityContext = { applicationId: string; userId: string; sessionId: string };
@@ -209,12 +210,12 @@ export class MfaFactorService {
          WHERE id = $1 AND application_id = $2`,
         [input.userId, input.applicationId],
       );
-      const revoked = await tx.query(
+      const revoked = unwrapQueryRows<{ id: string }>(await tx.query(
         `UPDATE auth.sessions SET revoked_at = now(), updated_at = now()
          WHERE application_id = $1 AND user_id = $2 AND revoked_at IS NULL AND deleted_at IS NULL
          RETURNING id`,
         [input.applicationId, input.userId],
-      ) as Array<{ id: string }>;
+      ));
       for (const session of revoked) {
         await this.auditLog.execute(tx, {
           applicationId: input.applicationId,
@@ -288,11 +289,11 @@ export class MfaFactorService {
       if (passkeyTable?.present)
         await tx.query(`DELETE FROM auth.mfa_passkey_credentials WHERE application_id = $1 AND user_id = $2`, [input.applicationId, input.userId]);
     }
-    const revoked = await tx.query(
+    const revoked = unwrapQueryRows<{ id: string }>(await tx.query(
       `UPDATE auth.sessions SET revoked_at = now(), updated_at = now()
        WHERE application_id = $1 AND user_id = $2 AND revoked_at IS NULL AND deleted_at IS NULL RETURNING id`,
       [input.applicationId, input.userId],
-    ) as Array<{ id: string }>;
+    ));
     for (const session of revoked) {
       await this.auditLog.execute(tx, {
         applicationId: input.applicationId,

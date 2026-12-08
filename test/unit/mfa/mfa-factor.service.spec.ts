@@ -104,4 +104,38 @@ describe('MfaFactorService authorization rules', () => {
       applicationId: 'app-id', userId: 'user-id', method: 'totp', lastAcceptedStep: 101,
     }));
   });
+
+  it('uses returned session rows when publishing factor-activation revocations', async () => {
+    const tx = {
+      query: jest.fn((sql: string) => {
+        if (sql.includes('to_regclass')) return Promise.resolve([{ present: false }]);
+        if (sql.includes('UPDATE auth.sessions'))
+          return Promise.resolve([[{ id: 'revoked-session-id' }], 1]);
+        return Promise.resolve([]);
+      }),
+    };
+    const auditLog = { execute: jest.fn().mockResolvedValue(undefined) };
+    const publishEvent = { execute: jest.fn().mockResolvedValue(undefined) };
+    const mfa = new MfaFactorService(
+      {} as never,
+      {} as never,
+      auditLog as never,
+      publishEvent as never,
+      {} as never,
+    );
+
+    await mfa.activateFactorInTransaction(tx as never, {
+      applicationId: 'app-id',
+      userId: 'user-id',
+      method: 'totp',
+      lastAcceptedStep: 101,
+      backupCodes: { codes: [], digests: [] },
+    });
+
+    expect(publishEvent.execute).toHaveBeenCalledWith(tx, expect.objectContaining({
+      eventType: 'session.revoked',
+      aggregateId: 'revoked-session-id',
+      payload: expect.objectContaining({ sessionId: 'revoked-session-id' }),
+    }));
+  });
 });

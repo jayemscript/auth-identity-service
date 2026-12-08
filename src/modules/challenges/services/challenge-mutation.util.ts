@@ -8,16 +8,11 @@ import { AuditLogService } from '../../security';
 import { PublishDomainEventService } from '../../events/services';
 import type { EntityManager } from 'typeorm';
 import { isCredentialVersionCurrent } from '../challenge-rules';
+import { unwrapQueryRows } from '../../../common/database';
+
+export { unwrapQueryRows };
 
 const mutationLogger = new Logger('ChallengeMutation');
-
-/** TypeORM 1.1 returns UPDATE/DELETE results as [rows, affectedCount]. */
-export function unwrapQueryRows<T>(result: unknown): T[] {
-  if (!Array.isArray(result)) return [];
-  if (result.length === 2 && Array.isArray(result[0]) && typeof result[1] === 'number')
-    return result[0] as T[];
-  return result as T[];
-}
 
 export async function withMutationFallback<T>(operation: () => Promise<T>): Promise<T> {
   try {

@@ -19,6 +19,7 @@ import { MfaFactorService } from './mfa-factor.service';
 import { AuditLogService } from '../security/services/audit-log.service';
 import { RateLimitService } from '../rate-limiter/rate-limit.service';
 import { MfaThrottledException } from './mfa-throttled.exception';
+import { unwrapQueryRows } from '../../common/database';
 
 type QueryManager = Pick<EntityManager, 'query'>;
 type PasskeyAppConfig = { rpId: string; origins: string[] };
@@ -344,14 +345,14 @@ export class MfaPasskeyService {
       [input.ceremonyId, input.applicationId, input.userId, input.pendingId],
     );
     if (!ceremony) return false;
-    const updated = await tx.query(
+    const updated = unwrapQueryRows<{ id: string }>(await tx.query(
       `UPDATE auth.mfa_passkey_credentials
        SET counter = $4, last_used_at = now()
        WHERE application_id = $1 AND user_id = $2 AND credential_id = $3
          AND ((counter = 0 AND $4::bigint = 0) OR $4::bigint > counter)
        RETURNING id`,
       [input.applicationId, input.userId, input.credentialId, input.newCounter],
-    );
+    ));
     if (!updated.length) {
       await tx.query(`UPDATE auth.mfa_passkey_ceremonies SET consumed_at = now() WHERE ceremony_id = $1`, [input.ceremonyId]);
       return false;

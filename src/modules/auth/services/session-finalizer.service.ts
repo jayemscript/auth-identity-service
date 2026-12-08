@@ -13,6 +13,7 @@ import { MfaThrottledException } from '../../mfa/mfa-throttled.exception';
 import { RateLimitService } from '../../rate-limiter/rate-limit.service';
 import { MfaPhoneService } from '../../mfa/mfa-phone.service';
 import { MfaPasskeyService } from '../../mfa/mfa-passkey.service';
+import { unwrapQueryRows } from '../../../common/database';
 
 export interface SessionFinalizationInput {
   appId: string;
@@ -438,12 +439,12 @@ export class SessionFinalizerService {
     if (!factor) return this.recordInvalidMfaAttempt(tx, pending);
     let verified = false;
     if (completion.method === 'backup-code' && typeof completion.code === 'string') {
-      const consumed = await tx.query(
+      const consumed = unwrapQueryRows<{ id: string }>(await tx.query(
         `UPDATE auth.mfa_backup_codes SET consumed_at = now()
          WHERE application_id = $1 AND user_id = $2 AND code_digest = $3
            AND consumed_at IS NULL RETURNING id`,
         [input.appId, input.userId, this.mfaCryptography.digest(completion.code, 'backup-code')],
-      );
+      ));
       verified = consumed.length > 0;
     } else if (completion.method === 'sms') {
       verified = await this.mfaPhone.verifySignInCode(tx, {

@@ -5,6 +5,7 @@ import { AuthTokenPairResponseDto } from '../dtos';
 import { signAccessToken } from '../../../common/security/sign-access-token';
 import { AuditLogService } from '../../security';
 import { PublishDomainEventService } from '../../events/services';
+import { unwrapQueryRows } from '../../../common/database';
 
 @Injectable()
 export class RefreshSessionService {
@@ -52,12 +53,12 @@ export class RefreshSessionService {
       if (claims.generation! > session.generation)
         throw new UnauthorizedException('This refresh token is no longer valid. Please sign in again.');
       if (claims.generation! < session.generation) {
-        const revoked = await tx.query(
+        const revoked = unwrapQueryRows<{ id: string }>(await tx.query(
           `UPDATE auth.sessions SET revoked_at = now(), updated_at = now()
            WHERE id = $1 AND user_id = $2 AND application_id = $3
              AND deleted_at IS NULL AND revoked_at IS NULL RETURNING id`,
           [claims.sid, claims.sub, session.application_id],
-        );
+        ));
         if (revoked.length) {
           await this.auditLog.execute(tx, {
             applicationId: session.application_id,

@@ -2,6 +2,7 @@ import { HttpException, Injectable, ServiceUnavailableException } from '@nestjs/
 import { DataSource } from 'typeorm';
 import { AuditLogService } from '../security/services/audit-log.service';
 import { PublishDomainEventService } from '../events/services/publish-domain-event.service';
+import { unwrapQueryRows } from '../../common/database';
 
 @Injectable()
 export class TrustedDeviceService {
@@ -39,22 +40,22 @@ export class TrustedDeviceService {
   async forget(input: { applicationId: string; userId: string; deviceRecordId: string }) {
     try {
       return await this.dataSource.transaction(async (tx) => {
-        const devices = await tx.query(
+        const devices = unwrapQueryRows<{ id: string }>(await tx.query(
           `UPDATE security.user_devices SET verified_credential_version = NULL, last_seen_at = now()
            WHERE application_id = $1 AND user_id = $2 AND id = $3
              AND verified_credential_version IS NOT NULL
            RETURNING id`,
           [input.applicationId, input.userId, input.deviceRecordId],
-        ) as Array<{ id: string }>;
+        ));
         if (!devices.length) return { forgotten: 0 as const };
 
-        const sessions = await tx.query(
+        const sessions = unwrapQueryRows<{ id: string }>(await tx.query(
           `UPDATE auth.sessions SET revoked_at = now(), updated_at = now()
            WHERE application_id = $1 AND user_id = $2 AND device_id = $3
              AND revoked_at IS NULL AND deleted_at IS NULL
            RETURNING id`,
           [input.applicationId, input.userId, input.deviceRecordId],
-        ) as Array<{ id: string }>;
+        ));
         for (const session of sessions) {
           await this.auditLog.execute(tx, {
             applicationId: input.applicationId,
