@@ -120,7 +120,7 @@ export default function DeviceVerificationPage() {
 
         <ApiModulePagination
           previous={{ title: "Passwordless sign-in", href: "/docs/api/challenges/passwordless-login" }}
-          next={{ title: "Set up an authenticator", href: "/docs/api/challenges/totp-enrollment" }}
+          next={{ title: "Invitation verification", href: "/docs/api/challenges/invitation" }}
         />
       </div>
     </DocsPage>

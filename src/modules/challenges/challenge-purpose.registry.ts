@@ -61,6 +61,13 @@ export const CHALLENGE_PURPOSE_REGISTRY = {
     maxAttempts: 5,
     recentSessionRequired: false,
   },
+  invitation: {
+    methods: tokenOnly,
+    defaultMethod: 'token',
+    expirySeconds: { otp: 300, token: 900 },
+    maxAttempts: 5,
+    recentSessionRequired: false,
+  },
   'passwordless-login': {
     methods: emailMethods,
     defaultMethod: 'otp',

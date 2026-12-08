@@ -12,6 +12,10 @@ const INVALID_PROOF = {
   message: 'The challenge proof is invalid or expired. Request a new challenge.',
 };
 
+export type ChallengeVerificationResult =
+  | { actionToken: string; expiresAt: string; lockedUntil?: string }
+  | { invitationId: string; recipientEmail: string; verifiedAt: string };
+
 @Injectable()
 export class ChallengeVerificationService {
   constructor(
@@ -27,10 +31,11 @@ export class ChallengeVerificationService {
     purpose: ChallengePurpose;
     challengeId: string;
     proof: string;
+    invitationId?: string;
     sessionId?: string;
     deviceId?: string;
     verifyDeviceBinding?: boolean;
-  }): Promise<{ actionToken: string; expiresAt: string; lockedUntil?: string }> {
+  }): Promise<ChallengeVerificationResult> {
     try {
       return await this.verify(input);
     } catch (error) {
@@ -46,11 +51,15 @@ export class ChallengeVerificationService {
     purpose: ChallengePurpose;
     challengeId: string;
     proof: string;
+    invitationId?: string;
     sessionId?: string;
     deviceId?: string;
     verifyDeviceBinding?: boolean;
-  }): Promise<{ actionToken: string; expiresAt: string; lockedUntil?: string }> {
+  }): Promise<ChallengeVerificationResult> {
     const now = Date.now();
+    const invitationId = input.purpose === 'invitation'
+      ? this.requiredInvitationId(input.invitationId)
+      : undefined;
     const proofDigest = this.cryptography.digest(input.proof);
     const deviceBinding = input.verifyDeviceBinding
       ? await this.resolveDeviceBinding(input)
@@ -71,12 +80,22 @@ export class ChallengeVerificationService {
           appId: input.appId,
           purpose: input.purpose,
           digest: proofDigest,
+          target: invitationId,
           sessionId: input.sessionId,
           deviceBinding,
           now,
         })
         : undefined;
     if (!verified || verified.operation.decoy) throw new BadRequestException(INVALID_PROOF);
+
+    if (input.purpose === 'invitation') {
+      if (!verified.operation.target) throw new BadRequestException(INVALID_PROOF);
+      return {
+        invitationId: verified.operation.target,
+        recipientEmail: verified.operation.recipientEmail,
+        verifiedAt: new Date(now).toISOString(),
+      };
+    }
 
     const lockedUntil = verified.operation.purpose === 'account-unlock'
       ? await this.requireOriginalActiveLock(verified.operation)
@@ -101,6 +120,13 @@ export class ChallengeVerificationService {
       expiresAt: new Date(expiresAt).toISOString(),
       ...(lockedUntil ? { lockedUntil } : {}),
     };
+  }
+
+  private requiredInvitationId(value?: string): string {
+    const invitationId = value?.trim();
+    if (!invitationId || invitationId.length > 128 || !/^[A-Za-z0-9_][A-Za-z0-9._:-]*$/.test(invitationId))
+      throw new BadRequestException('A valid invitationId is required.');
+    return invitationId;
   }
 
   private async resolveDeviceBinding(input: {

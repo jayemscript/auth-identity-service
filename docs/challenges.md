@@ -24,9 +24,14 @@ S03 adds TOTP with two-code enrollment, single-use backup codes, verified-phone 
 
 Browse the [authenticator setup](../web-app/src/app/docs/api/challenges/totp-enrollment/page.tsx), [SMS MFA](../web-app/src/app/docs/api/challenges/sms-mfa/page.tsx), [passkeys](../web-app/src/app/docs/api/challenges/passkeys/page.tsx), [MFA sign-in](../web-app/src/app/docs/api/challenges/mfa-sign-in/page.tsx), [MFA management](../web-app/src/app/docs/api/challenges/mfa-management/page.tsx), and [trusted devices](../web-app/src/app/docs/api/challenges/trusted-devices/page.tsx) pages for REST contracts and cURL examples. See the [S03 specification](challenges/S03-mfa-challenges.md) for storage, migrations, and the verification walkthrough.
 
+## Invitation verification
+
+S04 adds one generic invitation challenge. It proves that the invited person controls the email address attached to one invitation in one app. Verification returns the recipient email and invitation ID directly. The consuming app owns invite records, links, delivery, registration or sign-in, and any access or membership it grants.
+
+See the [Invitation verification API page](../web-app/src/app/docs/api/challenges/invitation/page.tsx) for the two REST requests and Postman walkthrough, and the [S04 specification](challenges/S04-invitation-challenges.md) for the service boundary and storage behavior.
+
 ## Later implementation sessions
 
-- [S04 invitation challenges](challenges/S04-invitation-challenges.md)
 - [S05 security alerts](challenges/S05-security-alerts.md)
 
-S04 and S05 build on the completed challenge engine and are reviewed and verified separately.
+S05 builds on the completed challenge engine and is reviewed and verified separately.

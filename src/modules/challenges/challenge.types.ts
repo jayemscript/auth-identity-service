@@ -6,6 +6,7 @@ export const CHALLENGE_PURPOSES = [
   'account-deletion',
   'account-recovery',
   'account-unlock',
+  'invitation',
   'passwordless-login',
   'device-verification',
 ] as const;

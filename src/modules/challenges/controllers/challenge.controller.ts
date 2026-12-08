@@ -45,7 +45,12 @@ export class ChallengeController {
     @Req() request: ChallengeRequest,
     @Res({ passthrough: true }) response: Response,
   ) {
+    response.setHeader('Cache-Control', 'no-store');
     const purpose = this.requirePurpose(rawPurpose);
+    if (purpose === 'invitation' && !body.invitationId)
+      throw new BadRequestException('An invitationId is required.');
+    if (purpose !== 'invitation' && body.invitationId !== undefined)
+      throw new BadRequestException('invitationId can only be used with an invitation challenge.');
     try {
       const result = await this.issueChallenge.execute({
         purpose,
@@ -78,14 +83,24 @@ export class ChallengeController {
     @Param('challengeId') challengeId: string,
     @Body() body: VerifyChallengeDto,
     @Req() request: ChallengeRequest,
+    @Res({ passthrough: true }) response: Response,
   ) {
+    response.setHeader('Cache-Control', 'no-store');
+    const purpose = this.requirePurpose(rawPurpose);
+    if (purpose === 'invitation' && !body.invitationId)
+      throw new BadRequestException('An invitationId is required.');
+    if (purpose !== 'invitation' && body.invitationId !== undefined)
+      throw new BadRequestException('invitationId can only be used with an invitation challenge.');
     const result = await this.verifyChallenge.execute({
       appId: request.applicationCredential?.appId ?? '',
-      purpose: this.requirePurpose(rawPurpose),
+      purpose,
       challengeId,
       proof: body.proof,
+      ...(body.invitationId ? { invitationId: body.invitationId } : {}),
       ...(request.identity ? { sessionId: request.identity.sessionId } : {}),
     });
+    if (purpose === 'invitation')
+      return successResponse('Invitation recipient verified.', result);
     return successResponse(
       'Challenge proof verified. Use the action token to apply the requested change.',
       result,

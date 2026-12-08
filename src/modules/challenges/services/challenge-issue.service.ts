@@ -32,6 +32,7 @@ export interface IssueChallengeInput {
   appId: string;
   appSlug: string;
   body: {
+    invitationId?: string;
     userId?: string;
     email?: string;
     newEmail?: string;
@@ -71,7 +72,7 @@ export class ChallengeIssueService {
       throw new BadRequestException(`The ${input.purpose} purpose does not support the ${method} method.`);
 
     const operation = await this.resolveOperation(input);
-    const rateSubject = input.purpose === 'passwordless-login'
+    const rateSubject = input.purpose === 'passwordless-login' || input.purpose === 'invitation'
       ? operation.recipientEmail.trim().toLowerCase()
       : operation.userId ?? operation.recipientEmail.toLowerCase();
     const rateKey = this.cryptography.digest(`${input.appId}:${input.purpose}:${rateSubject}`);
@@ -144,7 +145,10 @@ export class ChallengeIssueService {
     let data: Record<string, unknown> = {};
     let decoy = false;
 
-    if (input.purpose === 'passwordless-login') {
+    if (input.purpose === 'invitation') {
+      recipientEmail = this.requiredEmail(body.email);
+      target = this.requiredInvitationId(body.invitationId);
+    } else if (input.purpose === 'passwordless-login') {
       const email = this.requiredEmail(body.email);
       const [row] = await this.dataSource.query(
         `SELECT u.id AS user_id, u.email::text AS email, u.credential_version,
@@ -430,6 +434,13 @@ export class ChallengeIssueService {
     if (!username || !/^[a-z0-9][a-z0-9_.-]{2,31}$/.test(username))
       throw new BadRequestException('A valid username is required.');
     return username;
+  }
+
+  private requiredInvitationId(value?: string): string {
+    const invitationId = value?.trim();
+    if (!invitationId || invitationId.length > 128 || !/^[A-Za-z0-9_][A-Za-z0-9._:-]*$/.test(invitationId))
+      throw new BadRequestException('A valid invitationId is required.');
+    return invitationId;
   }
 
   private deviceDigest(applicationId: string, userId: string, deviceId?: string): string | null {

@@ -18,7 +18,7 @@ export class ChallengeStoreService {
   private readonly actionIdsBySubject = new Map<string, Set<string>>();
 
   issueToken(input: TokenChallenge): string {
-    this.invalidate(input.appId, input.purpose, input.userId);
+    this.invalidate(input.appId, input.purpose, input.userId, input.target);
     if (this.size() >= MAX_MEMORY_ENTRIES) this.prune(Date.now());
     if (this.size() >= MAX_MEMORY_ENTRIES)
       throw new ServiceUnavailableException('Challenge memory is at capacity. Try again shortly.');
@@ -33,12 +33,14 @@ export class ChallengeStoreService {
     purpose: string;
     digest: string;
     sessionId?: string;
+    target?: string;
     deviceBinding?: { deviceDigest: string | null };
     now: number;
   }): VerifiedChallenge | undefined {
     const entry = this.proofs.get(input.id);
     if (!entry || entry.expiresAt <= input.now || entry.appId !== input.appId ||
       entry.purpose !== input.purpose || entry.decoy ||
+      (input.target !== undefined && entry.target !== input.target) ||
       (entry.sessionId && entry.sessionId !== input.sessionId) ||
       (input.deviceBinding && (entry.data.deviceDigest ?? null) !== input.deviceBinding.deviceDigest)) return undefined;
     if (!safeDigestEqual(entry.proofDigest, input.digest)) {
@@ -86,8 +88,8 @@ export class ChallengeStoreService {
     return { ...entry.claim, data: { ...entry.claim.data } };
   }
 
-  invalidate(appId: string, purpose: string, userId: string | null): void {
-    const key = subjectKey({ appId, purpose, userId });
+  invalidate(appId: string, purpose: string, userId: string | null, target?: string | null): void {
+    const key = subjectKey({ appId, purpose, userId, target: target ?? null });
     for (const id of this.proofIdsBySubject.get(key) ?? []) this.proofs.delete(id);
     for (const id of this.actionIdsBySubject.get(key) ?? []) this.actions.delete(id);
     this.proofIdsBySubject.delete(key);
@@ -139,8 +141,9 @@ export class ChallengeStoreService {
   }
 }
 
-function subjectKey(subject: { appId: string; purpose: string; userId: string | null }): string {
-  return `${subject.appId}\u0000${subject.purpose}\u0000${subject.userId ?? ''}`;
+function subjectKey(subject: { appId: string; purpose: string; userId: string | null; target?: string | null }): string {
+  const subjectId = subject.purpose === 'invitation' ? subject.target : subject.userId;
+  return `${subject.appId}\u0000${subject.purpose}\u0000${subjectId ?? ''}`;
 }
 
 function operationFrom(entry: TokenChallenge): ChallengeOperation {

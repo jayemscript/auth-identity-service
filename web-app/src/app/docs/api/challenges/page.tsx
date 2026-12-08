@@ -19,6 +19,13 @@ const authenticationChallenges = [
     methods: "OTP or token",
   },
   {
+    slug: "invitation",
+    title: "Invitation verification",
+    description: "Verify control of the invited email for one invitation in this app.",
+    methods: "Token",
+    scopeLabel: "invitation belongs to this app",
+  },
+  {
     slug: "totp-enrollment",
     title: "Set up an authenticator",
     description: "Turn on MFA by confirming two codes from different authenticator periods.",
@@ -99,7 +106,7 @@ export default function ChallengesApiPage() {
                 <h2 className="font-semibold text-foreground">{challenge.title}</h2>
                 <p className="mt-1 text-sm leading-6 text-muted-foreground">{challenge.description}</p>
                 <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
-                  <span className="text-muted-foreground">{challenge.methods} · account belongs to this app</span>
+                  <span className="text-muted-foreground">{challenge.methods} · {challenge.scopeLabel ?? "account belongs to this app"}</span>
                 </div>
               </Link>
             ))}

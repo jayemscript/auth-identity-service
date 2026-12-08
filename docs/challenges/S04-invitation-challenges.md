@@ -1,83 +1,100 @@
-# S04 · Invitation challenges
-
-**Status:** proposed follow-on; depends on S01 and the S02 authentication flow.
+# S04 · Invitation challenge
 
 ## Scope
 
-Add expiring, recipient-bound proof for platform and consumer-owned workspace invitations. The identity service can prove that the intended recipient controls the invited mailbox and that the app backend initiated the challenge. It does not store workspace roles or membership.
+The invitation challenge proves that a recipient controls the email address named by one invitation for one registered app. It is a generic identity proof that can be used before registration or after an existing account signs in.
 
-Each user account belongs to one app. A recipient who accepts an invitation in another app registers or signs into a separate account for that app. Consuming apps continue to own inviter authorization, workspace access, roles, and membership state.
+The identity service does not create or send invitations, deliver email or SMS, build links, create accounts, accept invitations, or manage merchants, outlets, workspaces, organizations, groups, roles, or memberships. Those records and decisions stay in the consuming app.
 
-The identity service issues proof only. The consuming app builds any invitation link and chooses its delivery method; no SMTP, SMS, link builder, or delivery callback is added here. Postman can use the proof returned by issue directly.
+For example, The Meal Guides can keep an invitation containing the recipient email, merchant, selected outlets, assigned role, inviter, status, and expiry. The identity service receives only its stable opaque invitation ID and the recipient email. After verification and normal app registration or sign-in, The Meal Guides checks the pending invitation and applies access to its own data.
 
-## API contract
+## REST contract
 
-All calls use the active app credential for the app in X-App-Id. No operation scopes or app policies are used.
+Both requests require the active app credential in `X-API-Key` and the matching app slug in `X-App-Id`. Neither requires a user session. The shared service key is rejected. Use the same app credential for issue and verify.
 
-| Route | Request | Result |
-| --- | --- | --- |
-| POST /v1/challenges/platform-invitation | recipient email, opaque consumer reference, display data | 202 with proof metadata |
-| POST /v1/challenges/workspace-invitation | recipient email, opaque consumer invitation ID, display data | 202 with proof metadata |
-| POST /v1/challenges/{purpose}/{challengeId}/verify | proof | 200 with one-use action token |
-| Consumer acceptance route | invitation ID, challenge ID, action token | Idempotent consumer membership update |
+| Step | Endpoint | Request | Result |
+| --- | --- | --- | --- |
+| Issue | `POST /v1/challenges/invitation` | `{ "invitationId": "…", "email": "…" }` | `202` with `challengeId`, `method`, `expiresAt`, `proof`, and `recipientEmail` |
+| Verify | `POST /v1/challenges/invitation/:challengeId/verify` | `{ "invitationId": "…", "proof": "…" }` | `200` with `invitationId`, `recipientEmail`, and `verifiedAt` |
 
-The proof binds the app, purpose, recipient, and opaque reference. Display values such as inviter name, workspace label, or role label cannot identify the recipient or authorize membership.
+Issue example:
 
-## Business rules
-
-- Before issue, the consuming backend checks inviter permission, recipient, membership limit, and pending invitation state. It creates its own pending invitation record.
-- The consumer's acceptance route verifies the exact recipient and invitation reference, then rechecks the invitation is pending and unexpired.
-- The consumer applies membership idempotently using a unique invitation reference. A replayed, revoked, replaced, expired, wrong-recipient, or foreign-app challenge cannot accept the invitation.
-- An invitation for a new app account follows normal registration and email verification. An existing app-local account signs in after proving mailbox ownership. A user in another app is a separate account, not a missing grant.
-- Invitation acceptance does not restore a deleted account, change the account email, bypass bans, or create a session unless the normal app sign-in flow completes.
-- Proof consumption and the consumer's database commit are not atomic. If the result is uncertain, check the consumer invitation state; issue fresh proof only if it is still pending.
-
-## ERD
-
-Consumer records remain outside this service.
-
-~~~mermaid
-erDiagram
-  APPLICATION ||--o{ USER : owns
-  CONSUMER_APP ||--o{ INVITATION : stores
-  INVITATION ||--o| MEMBERSHIP : accepts
-  USER {
-    text id PK
-    uuid application_id FK
-    citext email
-  }
-  INVITATION {
-    uuid id PK
-    citext recipient_email
-    text workspace_reference
-    text role_reference
-    text status
-    timestamptz expires_at
-    timestamptz accepted_at
-  }
-  MEMBERSHIP {
-    uuid id PK
-    uuid invitation_id FK
-    text local_user_reference
-    text workspace_reference
-    text role_reference
-  }
+~~~json
+{
+  "invitationId": "invite_merchant_01",
+  "email": "sam@example.com"
+}
 ~~~
 
-## Constraints and migration
+The service normalizes the email and returns an opaque token proof valid for 15 minutes. Send the proof through the consuming app's chosen delivery method. It is returned only to the authenticated app backend. Both responses use the existing envelope and `Cache-Control: no-store`.
 
-Add invitation purposes to the typed challenge registry. The service reuses the S01 OTP table for OTP proof and process memory for token proof; do not add a generic challenge catalog. Consumer storage should use a unique invitation ID, pending recipient/expiry index, and a uniqueness rule that prevents duplicate membership transitions.
+Verify example:
+
+~~~json
+{
+  "invitationId": "invite_merchant_01",
+  "proof": "replace-with-proof-from-issue"
+}
+~~~
+
+Successful verification consumes the proof and returns:
+
+~~~json
+{
+  "message": "Invitation recipient verified.",
+  "data": {
+    "invitationId": "invite_merchant_01",
+    "recipientEmail": "sam@example.com",
+    "verifiedAt": "<ISO date-time>"
+  }
+}
+~~~
+
+This is the final identity service call for the invitation proof. No action token or apply endpoint is used.
+
+## Rules and failure handling
+
+- Bind each proof to the registered app, exact invitation ID, and normalized email address.
+- Limit proofs to five failed attempts. Invalid, expired, exhausted, consumed, wrong-app, or wrong-invitation proofs return `400`.
+- Limit issue requests to five per minute per app and normalized recipient email. Return `429` with `Retry-After` when throttled.
+- Reissuing for the same app and invitation ID invalidates only that invitation's earlier proof. Separate invitation IDs for the same recipient remain independent.
+- Token proofs live as digests in bounded process memory. Issue and verify on the same service instance. After expiry or restart, the app may issue a fresh proof if its invitation remains pending.
+- Return `400` for malformed invitation IDs or email addresses, `401` for missing or invalid app credentials, `403` when a credential is not allowed to perform app operations, `429` for throttling, and `503` when challenge configuration or memory is unavailable.
+- The consuming app checks that its invitation is still pending before issuing and again before granting access. It verifies the returned email matches the signed-in or newly registered account in that app. Membership updates and duplicate prevention remain app responsibilities.
+
+## Flow
+
+~~~mermaid
+sequenceDiagram
+    participant A as App backend
+    participant I as Identity service
+    participant U as Invitee
+    A->>A: Create and authorize app-owned invitation
+    A->>I: Issue proof for app, invitation ID, and email
+    I-->>A: challengeId, proof, expiry
+    A->>U: Deliver its invitation link or code
+    U->>A: Open invitation and provide proof
+    A->>I: Verify invitation ID and proof
+    I-->>A: Verified invitation ID and recipient email
+    A-->>U: Continue registration or sign-in
+    A->>A: Recheck pending invite, match account email, apply app-owned access
+~~~
+
+An existing app account signs in and continues with the same account. A new user completes the app's normal registration and email verification. Accounts remain independent across registered apps.
+
+## Storage and migration
+
+No invitation or membership tables are added to the identity service. The challenge uses the existing token-proof store and `CHALLENGE_SECRET`; no database migration is required. The consuming app owns any invitation table, expiry, authorization checks, membership transaction, and idempotency constraints.
 
 ## Postman walkthrough
 
-Use an app credential, test inviter session, and consumer invitation fixture. No delivery receiver is needed for API testing.
+Use an existing app slug and active app credential. No email provider or callback receiver is needed to exercise the identity service API. Use a unique invitation ID for each run.
 
-1. Create a pending consumer invitation after checking inviter rights. Issue proof bound to its opaque ID.
-2. Confirm the issue response recipient and proof; verify the proof and attempt apply with another app key or reference.
-3. Simulate link opening with GET in the consumer app and confirm it does not consume proof. Submit explicit POST acceptance.
-4. Retry acceptance and confirm only one membership record exists.
-5. Test expired/revoked invitation, wrong recipient, unauthorized inviter, and a recipient who needs a new app-local account.
+1. Send `POST /v1/challenges/invitation` with the invitation ID and recipient email. Save `challengeId`, `proof`, and `invitationId` from the `202` response.
+2. Send `POST /v1/challenges/invitation/{challengeId}/verify` with the same invitation ID and returned proof. Confirm that the `200` response returns that ID, the normalized email, and `verifiedAt`.
+3. Retry verify and confirm the consumed proof is rejected. Try another app credential or invitation ID, wait for expiry, and issue separate invitations to the same email to check their independent tokens.
+4. Repeat issue and verify with both an email that has no account in this app and an existing account's email. Both proofs verify the same way because the identity service does not look up accounts for invitations.
 
 ## References
 
-[S01 identity challenges](./S01-identity-challenges.md) · [S02 authentication challenges](./S02-authentication-challenges.md) · [Registration API](../api/01-registration.md)
+[Challenge API overview](../challenges.md) · [S01 identity challenges](./S01-identity-challenges.md) · [S02 authentication challenges](./S02-authentication-challenges.md)

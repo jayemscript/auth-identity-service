@@ -7,7 +7,7 @@ describe('challenge purpose and lifecycle rules', () => {
   it('defines the app-local challenge purposes without per-purpose app scopes', () => {
     expect(Object.keys(CHALLENGE_PURPOSE_REGISTRY).sort()).toEqual([
       'account-deletion', 'account-recovery', 'account-unlock', 'device-verification', 'email-change',
-      'email-verification', 'password-reset', 'passwordless-login', 'username-change',
+      'email-verification', 'invitation', 'password-reset', 'passwordless-login', 'username-change',
     ]);
     expect(isChallengePurpose('email-verification')).toBe(true);
     expect(isChallengePurpose('magic-link')).toBe(false);
