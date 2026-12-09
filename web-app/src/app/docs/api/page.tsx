@@ -26,6 +26,10 @@ export default function ApiReferencePage() {
               <h2 className="font-semibold text-foreground">Identity</h2>
               <p className="mt-1 text-sm leading-6 text-muted-foreground">Register accounts, confirm app email proof, and check access.</p>
             </Link>
+            <Link className="rounded-xl border border-border bg-card p-4 transition hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" href="/docs/api/utilities">
+              <h2 className="font-semibold text-foreground">Utilities</h2>
+              <p className="mt-1 text-sm leading-6 text-muted-foreground">Read account helpers such as email verification status.</p>
+            </Link>
             <Link className="rounded-xl border border-border bg-card p-4 transition hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" href="/docs/api/challenges">
               <h2 className="font-semibold text-foreground">Challenges</h2>
               <p className="mt-1 text-sm leading-6 text-muted-foreground">Follow paginated guides for identity changes, passwordless sign-in, and device verification.</p>

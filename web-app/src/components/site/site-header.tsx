@@ -45,6 +45,7 @@ const apiLinks = [
   { title: "Auth sessions", href: "/docs/api/auth/sessions" },
   { title: "Identity", href: "/docs/api/identity" },
   { title: "App access", href: "/docs/api/identity/app-access" },
+  { title: "Utilities", href: "/docs/api/utilities" },
   { title: "Challenges", href: "/docs/api/challenges" },
   { title: "MFA", href: "/docs/api/challenges/totp-enrollment" },
 ];

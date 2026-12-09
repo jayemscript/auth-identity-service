@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 import { ApiEndpoint, ApiModulePagination } from "@/components/site/api-docs";
 import { Callout, DocsPage, DocSection } from "@/components/site/docs-layout";
 
@@ -298,6 +300,12 @@ export function ChallengePurposeDoc({
             below makes the change. The action token is single-use. The trusted app backend receives the proof and handles delivery.
           </p>
         </Callout>
+
+        {slug === "email-verification" ? (
+          <Callout title="Check the result after applying verification">
+            <p>After the apply request succeeds, a trusted app backend can read the account's current email state with <Link className="underline underline-offset-4" href="/docs/api/utilities">GET /v1/utilities/email-verification-status/:userId</Link>. Challenge verification alone does not mark the email as verified.</p>
+          </Callout>
+        ) : null}
 
         <DocSection title="This challenge at a glance">
           <dl className="grid gap-3 sm:grid-cols-3">

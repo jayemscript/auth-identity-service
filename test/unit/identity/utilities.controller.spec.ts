@@ -1,0 +1,51 @@
+import { BadRequestException, ParseUUIDPipe, UnauthorizedException } from '@nestjs/common';
+import { GUARDS_METADATA } from '@nestjs/common/constants';
+import { APP_CREDENTIAL_ONLY } from '../../../src/common/security/app-credential-only.decorator';
+import { ApiKeyGuard } from '../../../src/modules/auth/guards/api-key.guard';
+import { UtilitiesController } from '../../../src/modules/identity/controllers/utilities.controller';
+
+describe('UtilitiesController', () => {
+  it('requires an app credential and returns a no-store success envelope', async () => {
+    const execute = jest.fn().mockResolvedValue({
+      emailVerified: false,
+      emailVerifiedAt: null,
+    });
+    const controller = new UtilitiesController({ execute } as never);
+    const response = { setHeader: jest.fn() };
+
+    await expect(controller.emailVerificationStatus(
+      '00000000-0000-4000-8000-000000000001',
+      { applicationCredential: { appId: 'app-a' } } as never,
+      response as never,
+    )).resolves.toEqual({
+      message: 'Email verification status returned.',
+      data: { emailVerified: false, emailVerifiedAt: null },
+    });
+
+    expect(response.setHeader).toHaveBeenCalledWith('Cache-Control', 'no-store');
+    expect(execute).toHaveBeenCalledWith('00000000-0000-4000-8000-000000000001', 'app-a');
+    expect(Reflect.getMetadata(APP_CREDENTIAL_ONLY, UtilitiesController)).toBe(true);
+    expect(Reflect.getMetadata(GUARDS_METADATA, UtilitiesController)).toEqual([ApiKeyGuard]);
+  });
+
+  it('rejects a request without the app identity installed by the credential guard', async () => {
+    const controller = new UtilitiesController({ execute: jest.fn() } as never);
+    const response = { setHeader: jest.fn() };
+
+    await expect(controller.emailVerificationStatus(
+      '00000000-0000-4000-8000-000000000001',
+      {} as never,
+      response as never,
+    )).rejects.toThrow(UnauthorizedException);
+  });
+
+  it('rejects a malformed user ID as a bad request', async () => {
+    const userIdPipe = new ParseUUIDPipe();
+
+    await expect(userIdPipe.transform('not-a-uuid', {
+      type: 'param',
+      metatype: String,
+      data: 'userId',
+    })).rejects.toThrow(BadRequestException);
+  });
+});
