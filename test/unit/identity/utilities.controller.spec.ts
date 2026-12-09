@@ -10,7 +10,7 @@ describe('UtilitiesController', () => {
       emailVerified: false,
       emailVerifiedAt: null,
     });
-    const controller = new UtilitiesController({ execute } as never);
+    const controller = new UtilitiesController({ execute } as never, { execute: jest.fn() } as never);
     const response = { setHeader: jest.fn() };
 
     await expect(controller.emailVerificationStatus(
@@ -29,7 +29,7 @@ describe('UtilitiesController', () => {
   });
 
   it('rejects a request without the app identity installed by the credential guard', async () => {
-    const controller = new UtilitiesController({ execute: jest.fn() } as never);
+    const controller = new UtilitiesController({ execute: jest.fn() } as never, { execute: jest.fn() } as never);
     const response = { setHeader: jest.fn() };
 
     await expect(controller.emailVerificationStatus(
@@ -47,5 +47,26 @@ describe('UtilitiesController', () => {
       metatype: String,
       data: 'userId',
     })).rejects.toThrow(BadRequestException);
+  });
+
+  it('returns lock status without caching and uses the credential guard app ID', async () => {
+    const execute = jest.fn().mockResolvedValue({
+      locked: true,
+      lockedUntil: '2026-12-09T02:01:00.000Z',
+    });
+    const controller = new UtilitiesController({ execute: jest.fn() } as never, { execute } as never);
+    const response = { setHeader: jest.fn() };
+
+    await expect(controller.accountLockStatus(
+      '00000000-0000-4000-8000-000000000001',
+      { applicationCredential: { appId: 'app-a' } } as never,
+      response as never,
+    )).resolves.toEqual({
+      message: 'Account lock status returned.',
+      data: { locked: true, lockedUntil: '2026-12-09T02:01:00.000Z' },
+    });
+
+    expect(response.setHeader).toHaveBeenCalledWith('Cache-Control', 'no-store');
+    expect(execute).toHaveBeenCalledWith('00000000-0000-4000-8000-000000000001', 'app-a');
   });
 });

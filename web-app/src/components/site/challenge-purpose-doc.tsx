@@ -307,6 +307,12 @@ export function ChallengePurposeDoc({
           </Callout>
         ) : null}
 
+        {slug === "account-unlock" ? (
+          <Callout title="Check lock status for a known account">
+            <p>Use <Link className="underline underline-offset-4" href="/docs/api/utilities">GET /v1/utilities/account-lock-status/:userId</Link> to read the current lock for an account your app has identified. Status can change before this challenge is issued, so deliver a proof only when issue returns one. Keep public recovery messages generic.</p>
+          </Callout>
+        ) : null}
+
         <DocSection title="This challenge at a glance">
           <dl className="grid gap-3 sm:grid-cols-3">
             <div className="rounded-xl border border-border bg-card p-3">

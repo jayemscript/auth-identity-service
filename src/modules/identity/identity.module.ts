@@ -12,6 +12,7 @@ import { IssuePhoneRegistrationService } from './services/issue-phone-registrati
 import { CompletePhoneRegistrationService } from './services/complete-phone-registration.service';
 import { UtilitiesController } from './controllers/utilities.controller';
 import { GetEmailVerificationStatusService } from './services/get-email-verification-status.service';
+import { GetAccountLockStatusService } from './services/get-account-lock-status.service';
 
 @Module({
   imports: [SecurityModule, EventsModule, AuthModule, ChallengesModule],
@@ -26,6 +27,7 @@ import { GetEmailVerificationStatusService } from './services/get-email-verifica
     IssuePhoneRegistrationService,
     CompletePhoneRegistrationService,
     GetEmailVerificationStatusService,
+    GetAccountLockStatusService,
     ApiKeyGuard,
   ],
 })

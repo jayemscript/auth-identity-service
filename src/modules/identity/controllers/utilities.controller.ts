@@ -13,6 +13,7 @@ import { successResponse } from '../../../common';
 import { RequireAppCredentialOnly } from '../../../common/security';
 import { ApiKeyGuard } from '../../auth/guards/api-key.guard';
 import { GetEmailVerificationStatusService } from '../services/get-email-verification-status.service';
+import { GetAccountLockStatusService } from '../services/get-account-lock-status.service';
 
 type UtilityRequest = Request & {
   applicationCredential?: { appId: string };
@@ -22,7 +23,10 @@ type UtilityRequest = Request & {
 @UseGuards(ApiKeyGuard)
 @RequireAppCredentialOnly()
 export class UtilitiesController {
-  constructor(private readonly getEmailVerificationStatus: GetEmailVerificationStatusService) {}
+  constructor(
+    private readonly getEmailVerificationStatus: GetEmailVerificationStatusService,
+    private readonly getAccountLockStatus: GetAccountLockStatusService,
+  ) {}
 
   @Get('email-verification-status/:userId')
   async emailVerificationStatus(
@@ -31,11 +35,25 @@ export class UtilitiesController {
     @Res({ passthrough: true }) response: Response,
   ) {
     response.setHeader('Cache-Control', 'no-store');
+    const result = await this.getEmailVerificationStatus.execute(userId, this.applicationId(request));
+    return successResponse('Email verification status returned.', result);
+  }
+
+  @Get('account-lock-status/:userId')
+  async accountLockStatus(
+    @Param('userId', new ParseUUIDPipe()) userId: string,
+    @Req() request: UtilityRequest,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    response.setHeader('Cache-Control', 'no-store');
+    const result = await this.getAccountLockStatus.execute(userId, this.applicationId(request));
+    return successResponse('Account lock status returned.', result);
+  }
+
+  private applicationId(request: UtilityRequest): string {
     const applicationId = request.applicationCredential?.appId;
     if (!applicationId)
       throw new UnauthorizedException('A registered app credential is required.');
-
-    const result = await this.getEmailVerificationStatus.execute(userId, applicationId);
-    return successResponse('Email verification status returned.', result);
+    return applicationId;
   }
 }
