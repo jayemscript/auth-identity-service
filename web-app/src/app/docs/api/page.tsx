@@ -28,7 +28,7 @@ export default function ApiReferencePage() {
             </Link>
             <Link className="rounded-xl border border-border bg-card p-4 transition hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" href="/docs/api/utilities">
               <h2 className="font-semibold text-foreground">Utilities</h2>
-              <p className="mt-1 text-sm leading-6 text-muted-foreground">Read account helpers such as email verification status.</p>
+              <p className="mt-1 text-sm leading-6 text-muted-foreground">Check temporary account locks and email verification state.</p>
             </Link>
             <Link className="rounded-xl border border-border bg-card p-4 transition hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" href="/docs/api/challenges">
               <h2 className="font-semibold text-foreground">Challenges</h2>

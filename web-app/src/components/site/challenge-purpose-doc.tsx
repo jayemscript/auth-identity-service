@@ -303,13 +303,13 @@ export function ChallengePurposeDoc({
 
         {slug === "email-verification" ? (
           <Callout title="Check the result after applying verification">
-            <p>After the apply request succeeds, a trusted app backend can read the account's current email state with <Link className="underline underline-offset-4" href="/docs/api/utilities">GET /v1/utilities/email-verification-status/:userId</Link>. Challenge verification alone does not mark the email as verified.</p>
+            <p>After the apply request succeeds, a trusted app backend can read the account's current email state with <Link className="underline underline-offset-4" href="/docs/api/utilities/email-verification-status">GET /v1/utilities/email-verification-status/:userId</Link>. Challenge verification alone does not mark the email as verified.</p>
           </Callout>
         ) : null}
 
         {slug === "account-unlock" ? (
           <Callout title="Check lock status for a known account">
-            <p>Use <Link className="underline underline-offset-4" href="/docs/api/utilities">GET /v1/utilities/account-lock-status/:userId</Link> to read the current lock for an account your app has identified. Status can change before this challenge is issued, so deliver a proof only when issue returns one. Keep public recovery messages generic.</p>
+            <p>Use <Link className="underline underline-offset-4" href="/docs/api/utilities/account-lock-status">GET /v1/utilities/account-lock-status/:userId</Link> to read the current lock for an account your app has identified. Status can change before this challenge is issued, so deliver a proof only when issue returns one. Keep public recovery messages generic.</p>
           </Callout>
         ) : null}
 
