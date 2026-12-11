@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { ApiEndpoint, ApiModulePagination } from "@/components/site/api-docs";
-import { CodeBlock, DocSection, DocsPage } from "@/components/site/docs-layout";
+import { Callout, CodeBlock, DocSection, DocsPage } from "@/components/site/docs-layout";
 
 export const metadata: Metadata = {
   title: "Sign in with MFA · API Reference",
@@ -10,6 +10,7 @@ export const metadata: Metadata = {
 };
 
 const headers = "--header 'X-App-Id: your-app-slug' --header 'X-API-Key: your-credential-id.your-secret' --header 'Content-Type: application/json'";
+const deviceId = "device_12345678901234567890";
 const completionAuthorization = "Use the same active app credential as primary sign-in. No user access token is needed. If primary sign-in included deviceId, send that same value here.";
 const completionRateLimit = "Five MFA verification attempts per app account each minute. Follow Retry-After when limited.";
 const completionErrors = [
@@ -53,6 +54,10 @@ export default function MfaSignInPage() {
           <p>The URL selects the factor. The former shared <code>POST /v1/auth/mfa/complete</code> route has been removed, and completion requests do not include a <code>method</code> field.</p>
         </DocSection>
 
+        <Callout title="Finish device verification on the same device">
+          <p>If primary sign-in included a <code>deviceId</code>, include that exact value in the MFA completion request. This is required for a continuation from email device verification. The service saves trust for the verified device only after MFA succeeds. On the next password sign-in through <code>/v1/auth/device-verification</code>, the device skips email proof and still completes MFA.</p>
+        </Callout>
+
         <ApiEndpoint
           id="mfa-complete-totp"
           method="POST"
@@ -62,7 +67,8 @@ export default function MfaSignInPage() {
           authorization={completionAuthorization}
           requestExample={`{
   "pendingToken": "replace-with-pending-token",
-  "code": "123456"
+  "code": "123456",
+  "deviceId": "${deviceId}"
 }`}
           responseStatus={201}
           responseMeaning="The code is accepted once and the service creates a session. Save the returned session ID and token pair."
@@ -71,7 +77,7 @@ export default function MfaSignInPage() {
           rateLimit={completionRateLimit}
           curl={`curl --request POST 'http://localhost:7000/v1/auth/mfa/complete/totp' \\
   ${headers} \\
-  --data '{"pendingToken":"replace-with-pending-token","code":"123456"}'`}
+  --data '{"pendingToken":"replace-with-pending-token","code":"123456","deviceId":"${deviceId}"}'`}
         />
 
         <ApiEndpoint
@@ -111,7 +117,8 @@ export default function MfaSignInPage() {
           requestExample={`{
   "pendingToken": "replace-with-pending-token",
   "challengeId": "replace-with-challenge-id",
-  "code": "replace-with-proof"
+  "code": "replace-with-proof",
+  "deviceId": "${deviceId}"
 }`}
           responseStatus={201}
           responseMeaning="A valid code is consumed once. The service then creates a session and returns its token pair."
@@ -120,7 +127,7 @@ export default function MfaSignInPage() {
           rateLimit={completionRateLimit}
           curl={`curl --request POST 'http://localhost:7000/v1/auth/mfa/complete/sms' \\
   ${headers} \\
-  --data '{"pendingToken":"replace-with-pending-token","challengeId":"replace-with-challenge-id","code":"replace-with-proof"}'`}
+  --data '{"pendingToken":"replace-with-pending-token","challengeId":"replace-with-challenge-id","code":"replace-with-proof","deviceId":"${deviceId}"}'`}
         />
 
         <ApiEndpoint
@@ -132,7 +139,8 @@ export default function MfaSignInPage() {
           authorization={completionAuthorization}
           requestExample={`{
   "pendingToken": "replace-with-pending-token",
-  "code": "replace-with-unused-backup-code"
+  "code": "replace-with-unused-backup-code",
+  "deviceId": "${deviceId}"
 }`}
           responseStatus={201}
           responseMeaning="A valid backup code is consumed once. The service then creates a session and returns its token pair."
@@ -141,7 +149,7 @@ export default function MfaSignInPage() {
           rateLimit={completionRateLimit}
           curl={`curl --request POST 'http://localhost:7000/v1/auth/mfa/complete/backup-code' \\
   ${headers} \\
-  --data '{"pendingToken":"replace-with-pending-token","code":"replace-with-unused-backup-code"}'`}
+  --data '{"pendingToken":"replace-with-pending-token","code":"replace-with-unused-backup-code","deviceId":"${deviceId}"}'`}
         />
 
         <ApiEndpoint
@@ -179,6 +187,7 @@ export default function MfaSignInPage() {
           requestExample={`{
   "pendingToken": "replace-with-pending-token",
   "ceremonyId": "replace-with-ceremony-id",
+  "deviceId": "${deviceId}",
   "assertion": {
     "id": "<browser-generated credential ID>",
     "rawId": "<browser-generated credential ID>",
@@ -197,7 +206,7 @@ export default function MfaSignInPage() {
           rateLimit={completionRateLimit}
           curl={`curl --request POST 'http://localhost:7000/v1/auth/mfa/complete/passkey' \\
   ${headers} \\
-  --data '{"pendingToken":"replace-with-pending-token","ceremonyId":"replace-with-ceremony-id","assertion":{"id":"<browser-generated credential ID>","rawId":"<browser-generated credential ID>","type":"public-key","response":{"authenticatorData":"<browser-generated value>","clientDataJSON":"<browser-generated value>","signature":"<browser-generated value>"}}}'`}
+  --data '{"pendingToken":"replace-with-pending-token","ceremonyId":"replace-with-ceremony-id","deviceId":"${deviceId}","assertion":{"id":"<browser-generated credential ID>","rawId":"<browser-generated credential ID>","type":"public-key","response":{"authenticatorData":"<browser-generated value>","clientDataJSON":"<browser-generated value>","signature":"<browser-generated value>"}}}'`}
         />
 
         <DocSection title="Passkey testing note">

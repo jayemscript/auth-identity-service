@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 
 import { ApiEndpoint, ApiModulePagination } from "@/components/site/api-docs";
 import { Callout, DocsPage } from "@/components/site/docs-layout";
@@ -19,7 +20,8 @@ export default function TrustedDevicesPage() {
     >
       <div className="space-y-5">
         <Callout title="Device trust and MFA are separate checks">
-          <p>A trusted device can skip the mailbox check on the device verification route. An account with MFA still needs an authenticator or backup code for every new sign-in.</p>
+          <p>A device becomes trusted after its email device proof and, when the account has MFA, successful MFA completion. A trusted device skips the mailbox check on later password sign-ins through <code>/v1/auth/device-verification</code>. An account with MFA still completes MFA for every new sign-in.</p>
+          <p className="mt-2">See <Link className="underline underline-offset-4" href="/docs/api/challenges/device-verification">new-device verification</Link> for the full flow and <Link className="underline underline-offset-4" href="/docs/api/challenges/mfa-sign-in">MFA sign-in</Link> for completion requests.</p>
         </Callout>
 
         <ApiEndpoint

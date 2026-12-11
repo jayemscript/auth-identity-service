@@ -114,6 +114,7 @@ export class SessionFinalizerService {
         credentialVersion: String(pending.credential_version),
         identifierHash,
         ipAddress: input.ipAddress,
+        deviceId: input.deviceId,
         staleStateIsConflict: true,
       }, {
         ...input,

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { ApiEndpoint, ApiModulePagination } from "@/components/site/api-docs";
-import { Callout, DocsPage, DocSection } from "@/components/site/docs-layout";
+import { Callout, CodeBlock, DocsPage, DocSection } from "@/components/site/docs-layout";
 
 export const metadata: Metadata = {
   title: "New-device verification · API Reference",
@@ -26,8 +26,9 @@ export default function DeviceVerificationPage() {
         </Callout>
 
         <DocSection title="What counts as a verified device">
-          <p className="text-sm leading-6 text-muted-foreground">An observed device record is not trusted by itself. A device is trusted only after this challenge completes and the service records its current credential version with the new session. Changing the password makes it verify again. Email proof confirms mailbox access; it is not an MFA factor.</p>
-          <p className="mt-2 text-sm leading-6 text-muted-foreground">A trusted device skips the mailbox check. An account with MFA still receives <code>202 MFA_REQUIRED</code> after the primary checks and must <Link className="underline underline-offset-4" href="/docs/api/challenges/mfa-sign-in">complete MFA</Link> before the service creates a session. Users can <Link className="underline underline-offset-4" href="/docs/api/challenges/trusted-devices">list and forget their trusted devices</Link>.</p>
+          <p className="text-sm leading-6 text-muted-foreground">An observed device record is not trusted by itself. Without MFA, completing this challenge creates the session and records the device at the current credential version. Email proof confirms mailbox access. It does not count as MFA.</p>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">For an MFA account, the device challenge returns <code>202 MFA_REQUIRED</code>. The service creates neither the session nor the trusted-device record yet. Finish MFA with the same <code>deviceId</code>. Successful MFA completion creates the session and records the device at the current credential version. A password change requires the device to verify again.</p>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">On a later password sign-in through this route, a trusted device skips the mailbox challenge and still receives <code>202 MFA_REQUIRED</code> when MFA is enrolled. Users can <Link className="underline underline-offset-4" href="/docs/api/challenges/trusted-devices">list and forget their trusted devices</Link>.</p>
           <p className="mt-2 text-sm leading-6 text-muted-foreground">The route shares the 30-per-minute app-and-source-IP password limit and the same account failure counter with <code>/v1/auth/login</code>. Challenge issue is also limited to five per app account per minute.</p>
         </DocSection>
 
@@ -93,15 +94,15 @@ export default function DeviceVerificationPage() {
           id="device-verification-complete"
           method="POST"
           path="/v1/auth/device-verification/:challengeId/complete"
-          title="3. Complete sign-in and trust the device"
-          summary="Consume the action token, record the device as verified at the current credential version, and create the session in one transaction."
+          title="3. Complete device proof"
+          summary="Consume the action token. Without MFA, create a session and trust the device. With MFA, return a continuation and wait to trust the device until MFA succeeds."
           authorization="Use the same active app credential and exact deviceId used to start and verify the challenge."
           requestExample={`{
   "actionToken": "replace-with-action-token",
   "deviceId": "${deviceId}"
 }`}
           responseStatus={201}
-          responseMeaning="An MFA-enrolled account first receives 202 with data.code MFA_REQUIRED. Once all checks pass, the service creates the session and records the verified device."
+          responseMeaning="Accounts without MFA receive HTTP 201 and a session. MFA-enrolled accounts receive HTTP 202 with data.code MFA_REQUIRED. The device is trusted only after MFA completion succeeds."
           response={`{
   "message": "Welcome, Sam! You are signed in.",
   "data": {
@@ -117,6 +118,20 @@ export default function DeviceVerificationPage() {
   ${headers} \\
   --data '{"actionToken":"replace-with-action-token","deviceId":"${deviceId}"}'`}
         />
+
+        <DocSection title="MFA response after device proof">
+          <p>When the account has MFA, the third device-verification call returns a pending sign-in instead of session tokens. Complete it at the method route shown in the <Link className="underline underline-offset-4" href="/docs/api/challenges/mfa-sign-in">MFA sign-in guide</Link>, and include the same <code>deviceId</code> used for device verification.</p>
+          <CodeBlock label="MFA required after device proof · HTTP 202">{`{
+  "message": "MFA is required to finish signing in.",
+  "data": {
+    "code": "MFA_REQUIRED",
+    "pendingToken": "replace-with-pending-token",
+    "expiresAt": "<ISO date-time>",
+    "methods": ["totp", "sms", "passkey", "backup-code"]
+  }
+}`}</CodeBlock>
+          <p>After MFA succeeds, the service returns the normal session response and stores the trusted-device state. The next password sign-in through <code>/v1/auth/device-verification</code> skips the email challenge but still requires MFA.</p>
+        </DocSection>
 
         <ApiModulePagination
           previous={{ title: "Passwordless sign-in", href: "/docs/api/challenges/passwordless-login" }}
