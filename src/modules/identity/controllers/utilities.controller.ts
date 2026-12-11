@@ -14,6 +14,7 @@ import { RequireAppCredentialOnly } from '../../../common/security';
 import { ApiKeyGuard } from '../../auth/guards/api-key.guard';
 import { GetEmailVerificationStatusService } from '../services/get-email-verification-status.service';
 import { GetAccountLockStatusService } from '../services/get-account-lock-status.service';
+import { GetAccountInfoService } from '../services/get-account-info.service';
 
 type UtilityRequest = Request & {
   applicationCredential?: { appId: string };
@@ -26,6 +27,7 @@ export class UtilitiesController {
   constructor(
     private readonly getEmailVerificationStatus: GetEmailVerificationStatusService,
     private readonly getAccountLockStatus: GetAccountLockStatusService,
+    private readonly getAccountInfo: GetAccountInfoService,
   ) {}
 
   @Get('email-verification-status/:userId')
@@ -48,6 +50,17 @@ export class UtilitiesController {
     response.setHeader('Cache-Control', 'no-store');
     const result = await this.getAccountLockStatus.execute(userId, this.applicationId(request));
     return successResponse('Account lock status returned.', result);
+  }
+
+  @Get('account-info/:userId')
+  async accountInfo(
+    @Param('userId', new ParseUUIDPipe()) userId: string,
+    @Req() request: UtilityRequest,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    response.setHeader('Cache-Control', 'no-store');
+    const result = await this.getAccountInfo.execute(userId, this.applicationId(request));
+    return successResponse('Account information returned.', result);
   }
 
   private applicationId(request: UtilityRequest): string {

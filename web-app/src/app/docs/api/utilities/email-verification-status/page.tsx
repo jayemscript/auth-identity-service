@@ -12,7 +12,7 @@ export default function EmailVerificationStatusPage() {
     <UtilityEndpointDoc
       slug="email-verification-status"
       previous={{ title: "Account lock status", href: "/docs/api/utilities/account-lock-status" }}
-      next={{ title: "Challenges API", href: "/docs/api/challenges" }}
+      next={{ title: "Account information", href: "/docs/api/utilities/account-info" }}
     />
   );
 }

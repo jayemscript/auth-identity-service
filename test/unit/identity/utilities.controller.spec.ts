@@ -10,7 +10,7 @@ describe('UtilitiesController', () => {
       emailVerified: false,
       emailVerifiedAt: null,
     });
-    const controller = new UtilitiesController({ execute } as never, { execute: jest.fn() } as never);
+    const controller = new UtilitiesController({ execute } as never, { execute: jest.fn() } as never, { execute: jest.fn() } as never);
     const response = { setHeader: jest.fn() };
 
     await expect(controller.emailVerificationStatus(
@@ -29,7 +29,7 @@ describe('UtilitiesController', () => {
   });
 
   it('rejects a request without the app identity installed by the credential guard', async () => {
-    const controller = new UtilitiesController({ execute: jest.fn() } as never, { execute: jest.fn() } as never);
+    const controller = new UtilitiesController({ execute: jest.fn() } as never, { execute: jest.fn() } as never, { execute: jest.fn() } as never);
     const response = { setHeader: jest.fn() };
 
     await expect(controller.emailVerificationStatus(
@@ -54,7 +54,7 @@ describe('UtilitiesController', () => {
       locked: true,
       lockedUntil: '2026-12-09T02:01:00.000Z',
     });
-    const controller = new UtilitiesController({ execute: jest.fn() } as never, { execute } as never);
+    const controller = new UtilitiesController({ execute: jest.fn() } as never, { execute } as never, { execute: jest.fn() } as never);
     const response = { setHeader: jest.fn() };
 
     await expect(controller.accountLockStatus(
@@ -68,5 +68,41 @@ describe('UtilitiesController', () => {
 
     expect(response.setHeader).toHaveBeenCalledWith('Cache-Control', 'no-store');
     expect(execute).toHaveBeenCalledWith('00000000-0000-4000-8000-000000000001', 'app-a');
+  });
+
+  it('returns account information without caching and scopes the lookup to the credential app', async () => {
+    const accountInfo = {
+      userId: '00000000-0000-4000-8000-000000000001',
+      name: 'Sam Example',
+      username: null,
+      email: 'sam@example.com',
+      loginPhoneNumber: null,
+      loginMethod: 'email',
+      emailVerified: true,
+      emailVerifiedAt: '2026-12-10T09:30:00.000Z',
+      loginPhoneVerified: false,
+      loginPhoneVerifiedAt: null,
+      status: 'active',
+      createdAt: '2026-12-10T09:00:00.000Z',
+    };
+    const execute = jest.fn().mockResolvedValue(accountInfo);
+    const controller = new UtilitiesController(
+      { execute: jest.fn() } as never,
+      { execute: jest.fn() } as never,
+      { execute } as never,
+    );
+    const response = { setHeader: jest.fn() };
+
+    await expect(controller.accountInfo(
+      accountInfo.userId,
+      { applicationCredential: { appId: 'app-a' } } as never,
+      response as never,
+    )).resolves.toEqual({
+      message: 'Account information returned.',
+      data: accountInfo,
+    });
+
+    expect(response.setHeader).toHaveBeenCalledWith('Cache-Control', 'no-store');
+    expect(execute).toHaveBeenCalledWith(accountInfo.userId, 'app-a');
   });
 });

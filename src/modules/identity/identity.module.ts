@@ -13,6 +13,7 @@ import { CompletePhoneRegistrationService } from './services/complete-phone-regi
 import { UtilitiesController } from './controllers/utilities.controller';
 import { GetEmailVerificationStatusService } from './services/get-email-verification-status.service';
 import { GetAccountLockStatusService } from './services/get-account-lock-status.service';
+import { GetAccountInfoService } from './services/get-account-info.service';
 
 @Module({
   imports: [SecurityModule, EventsModule, AuthModule, ChallengesModule],
@@ -28,6 +29,7 @@ import { GetAccountLockStatusService } from './services/get-account-lock-status.
     CompletePhoneRegistrationService,
     GetEmailVerificationStatusService,
     GetAccountLockStatusService,
+    GetAccountInfoService,
     ApiKeyGuard,
   ],
 })

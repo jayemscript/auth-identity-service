@@ -6,6 +6,13 @@ import { Callout, DocsPage, DocSection } from "@/components/site/docs-layout";
 
 const utilities = [
   {
+    slug: "account-info",
+    title: "Account information",
+    description: "Read app-local profile and sign-in contact details for an account your app already knows.",
+    method: "GET",
+    path: "/v1/utilities/account-info/:userId",
+  },
+  {
     slug: "account-lock-status",
     title: "Account lock status",
     description: "Read the temporary sign-in lock for an account your app has already identified.",
@@ -34,7 +41,7 @@ export default function UtilitiesApiPage() {
     >
       <div className="space-y-6">
         <Callout title="Shared setup">
-          <p>Both endpoints require the active app credential selected by <code>X-App-Id</code> and <code>X-API-Key</code>. They do not require a user session or request body. Keep the app credential on your trusted backend.</p>
+          <p>All utilities require the active app credential selected by <code>X-App-Id</code> and <code>X-API-Key</code>. They do not require a user session or request body. Keep the app credential on your trusted backend.</p>
         </Callout>
 
         <DocSection title="Choose a utility">
