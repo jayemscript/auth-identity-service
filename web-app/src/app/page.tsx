@@ -70,7 +70,7 @@ const guides = [
   {
     index: "08",
     title: "Utilities API",
-    description: "Check an account's temporary sign-in lock or email verification state.",
+    description: "Read useful account details and status without changing account data.",
     href: "/docs/api/utilities",
     icon: Activity,
   },
