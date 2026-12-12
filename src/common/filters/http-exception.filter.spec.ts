@@ -1,4 +1,4 @@
-import { ConflictException, Logger } from '@nestjs/common';
+import { ConflictException, Logger, UnauthorizedException } from '@nestjs/common';
 import { HttpExceptionFilter } from './http-exception.filter';
 
 const logError = jest
@@ -42,6 +42,30 @@ describe('HttpExceptionFilter', () => {
         path: '/v1/auth/login',
       }),
     );
+  });
+
+  it('preserves the login email verification code and app-local user ID', () => {
+    const userId = '7c47bd45-7ac4-4674-a667-34d53e72cd4d';
+    const exception = new UnauthorizedException({
+      code: 'EMAIL_VERIFICATION_REQUIRED',
+      message: 'Verify your email address before signing in to this app.',
+      details: { userId },
+    });
+
+    filter.catch(exception, host as never);
+
+    expect(response.status).toHaveBeenCalledWith(401);
+    const body = response.json.mock.calls[0][0];
+    expect(body).toEqual({
+      statusCode: 401,
+      message: 'Verify your email address before signing in to this app.',
+      error: 'Unauthorized',
+      code: 'EMAIL_VERIFICATION_REQUIRED',
+      details: { userId },
+      timestamp: expect.any(String),
+      path: '/v1/auth/login',
+    });
+    expect(Number.isNaN(Date.parse(body.timestamp))).toBe(false);
   });
 
   it('does not expose unexpected internal error details', () => {

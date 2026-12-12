@@ -1,4 +1,4 @@
-import { UnauthorizedException } from '@nestjs/common';
+import { ForbiddenException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 jest.mock('../../../src/auth/password-hashing', () => ({
   hashPassword: jest.fn().mockResolvedValue('dummy-hash'),
@@ -11,6 +11,8 @@ import { verifyPasswordHash } from '../../../src/auth/password-hashing';
 import { LoginService } from '../../../src/modules/auth/services/login.service';
 import { PasswordCredentialService } from '../../../src/modules/auth/services/password-credential.service';
 import { SessionFinalizerService } from '../../../src/modules/auth/services/session-finalizer.service';
+
+const USER_ID = '7c47bd45-7ac4-4674-a667-34d53e72cd4d';
 
 describe('LoginService', () => {
   const jwt = { signAsync: jest.fn().mockResolvedValue('refresh-token') };
@@ -42,7 +44,7 @@ describe('LoginService', () => {
   let service: LoginService;
 
   const knownUser = {
-    id: 'user-a',
+    id: USER_ID,
     credential_version: 2,
     name: 'Alex Rivera',
     email: 'person@example.com',
@@ -50,7 +52,7 @@ describe('LoginService', () => {
     password_hash: 'stored-hash',
   };
   const activeUser = {
-    id: 'user-a',
+    id: USER_ID,
     credential_version: 2,
     name: 'Alex Rivera',
     email: 'person@example.com',
@@ -62,6 +64,7 @@ describe('LoginService', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    securityRules.checkIp.mockReset();
     process.env.JWT_SECRET = 'unit-test-secret';
     process.env.LOGIN_SUBJECT_HMAC_SECRET = 'unit-test-login-secret';
     (verifyPasswordHash as jest.Mock).mockResolvedValue(true);
@@ -118,7 +121,7 @@ describe('LoginService', () => {
     });
     expect(tx.query).toHaveBeenCalledWith(
       expect.stringContaining('INSERT INTO auth.sessions'),
-      expect.arrayContaining([result.sessionId, expect.any(String), 'user-a']),
+      expect.arrayContaining([result.sessionId, expect.any(String), USER_ID]),
     );
   });
 
@@ -167,14 +170,20 @@ describe('LoginService', () => {
       identifier: 'person@example.com',
       password: 'long-password',
       appId: 'customer',
-    })).rejects.toBeInstanceOf(UnauthorizedException);
+    })).rejects.toMatchObject({
+      response: {
+        statusCode: 401,
+        error: 'Unauthorized',
+        message: 'The email, username, or password is incorrect.',
+      },
+    });
     expect(tx.query).not.toHaveBeenCalledWith(
       expect.stringContaining('INSERT INTO auth.sessions'),
       expect.anything(),
     );
   });
 
-  it('requires local email verification before creating a session', async () => {
+  it('returns the email verification code and app-local account ID after a valid password', async () => {
     tx.query.mockImplementation((sql: string) => Promise.resolve(
       sql.includes('apps.applications') ? [{ id: 'app-a' }] :
       sql.includes('identity.users') ? [{ ...activeUser, email_verified_at: null }] :
@@ -185,14 +194,156 @@ describe('LoginService', () => {
       identifier: 'person@example.com',
       password: 'long-password',
       appId: 'merchant',
+      ipAddress: '203.0.113.17',
     })).rejects.toMatchObject({
       status: 401,
-      response: { message: 'Verify your email address before signing in to this app.' },
+      response: {
+        code: 'EMAIL_VERIFICATION_REQUIRED',
+        message: 'Verify your email address before signing in to this app.',
+        details: { userId: USER_ID },
+      },
+    });
+    expect(securityRules.checkIp).toHaveBeenCalledWith(tx, {
+      applicationId: 'app-a',
+      ipAddress: '203.0.113.17',
+      operation: 'login',
     });
     expect(tx.query).not.toHaveBeenCalledWith(
       expect.stringContaining('INSERT INTO auth.sessions'),
       expect.anything(),
     );
+    expect(tx.query).not.toHaveBeenCalledWith(
+      expect.stringContaining('auth.mfa_pending_signins'),
+      expect.anything(),
+    );
+  });
+
+  it('keeps wrong-password and unknown-account failures generic without verification details', async () => {
+    (verifyPasswordHash as jest.Mock).mockResolvedValue(false);
+    await expect(service.execute({
+      identifier: 'person@example.com', password: 'wrong-password', appId: 'merchant',
+    })).rejects.toMatchObject({
+      status: 401,
+      response: {
+        statusCode: 401,
+        error: 'Unauthorized',
+        message: 'The email, username, or password is incorrect.',
+      },
+    });
+
+    dataSource.query.mockImplementation((sql: string) => Promise.resolve(
+      sql.includes('apps.applications') ? [{ id: 'app-a' }] : [],
+    ));
+    await expect(service.execute({
+      identifier: 'unknown@example.com', password: 'wrong-password', appId: 'merchant',
+    })).rejects.toMatchObject({
+      status: 401,
+      response: {
+        statusCode: 401,
+        error: 'Unauthorized',
+        message: 'The email, username, or password is incorrect.',
+      },
+    });
+  });
+
+  it('does not include an account ID when an email verification request comes from a denied IP', async () => {
+    const denied = new ForbiddenException({
+      code: 'IP_RULE_DENIED',
+      message: 'This request is not allowed from the current network.',
+    });
+    securityRules.checkIp.mockImplementation((manager: unknown) => {
+      if (manager === dataSource.manager) return undefined;
+      throw denied;
+    });
+    tx.query.mockImplementation((sql: string) => Promise.resolve(
+      sql.includes('apps.applications') ? [{ id: 'app-a' }] :
+      sql.includes('identity.users') ? [{ ...activeUser, email_verified_at: null }] :
+      sql.includes('count(*)') ? [{ count: 0 }] : [],
+    ));
+
+    await expect(service.execute({
+      identifier: 'person@example.com', password: 'long-password', appId: 'merchant',
+      ipAddress: '203.0.113.17',
+    })).rejects.toMatchObject({
+      status: 403,
+      response: { code: 'IP_RULE_DENIED' },
+    });
+    expect(tx.query).not.toHaveBeenCalledWith(
+      expect.stringContaining('INSERT INTO auth.sessions'), expect.anything(),
+    );
+  });
+
+  it('keeps unverified phone-account login responses free of email verification details', async () => {
+    dataSource.query.mockImplementation((sql: string) => Promise.resolve(
+      sql.includes('apps.applications') ? [{ id: 'app-a' }] : [{
+        ...knownUser, email: null, login_method: 'phone', login_phone_number: '+6591234567',
+      }],
+    ));
+    tx.query.mockImplementation((sql: string) => Promise.resolve(
+      sql.includes('apps.applications') ? [{ id: 'app-a' }] :
+      sql.includes('identity.users') ? [{
+        ...activeUser, email: null, login_method: 'phone', login_phone_number: '+6591234567',
+        login_phone_verified_at: null,
+      }] :
+      sql.includes('count(*)') ? [{ count: 0 }] : [],
+    ));
+
+    await expect(service.execute({
+      identifier: '+6591234567', password: 'long-password', appId: 'merchant',
+    })).rejects.toMatchObject({
+      status: 401,
+      response: {
+        statusCode: 401,
+        error: 'Unauthorized',
+        message: 'Verify your phone number before signing in to this app.',
+      },
+    });
+    expect(tx.query).not.toHaveBeenCalledWith(
+      expect.stringContaining('INSERT INTO auth.sessions'), expect.anything(),
+    );
+  });
+
+  it('does not include email verification details for an inactive account', async () => {
+    tx.query.mockImplementation((sql: string) => Promise.resolve(
+      sql.includes('apps.applications') ? [{ id: 'app-a' }] :
+      sql.includes('identity.users') ? [{ ...activeUser, status: 'suspended', email_verified_at: null }] :
+      sql.includes('count(*)') ? [{ count: 0 }] : [],
+    ));
+
+    await expect(service.execute({
+      identifier: 'person@example.com', password: 'long-password', appId: 'merchant',
+    })).rejects.toMatchObject({
+      status: 401,
+      response: {
+        statusCode: 401,
+        error: 'Unauthorized',
+        message: 'This account is currently unavailable. Contact the app administrator for help.',
+      },
+    });
+  });
+
+  it('does not include email verification details for a banned account', async () => {
+    tx.query.mockImplementation((sql: string) => Promise.resolve(
+      sql.includes('apps.applications') ? [{ id: 'app-a' }] :
+      sql.includes('identity.users') ? [{
+        ...activeUser,
+        is_banned: true,
+        ban_expires_at: new Date(Date.now() + 60_000),
+        email_verified_at: null,
+      }] :
+      sql.includes('count(*)') ? [{ count: 0 }] : [],
+    ));
+
+    await expect(service.execute({
+      identifier: 'person@example.com', password: 'long-password', appId: 'merchant',
+    })).rejects.toMatchObject({
+      status: 401,
+      response: {
+        statusCode: 401,
+        error: 'Unauthorized',
+        message: 'This account is currently unavailable. Contact the app administrator for help.',
+      },
+    });
   });
 
   it('rejects a password check captured before a concurrent credential reset', async () => {

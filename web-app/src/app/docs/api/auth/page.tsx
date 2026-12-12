@@ -63,7 +63,7 @@ export default function AuthApiPage() {
             { field: "deviceId", example: "device_1234567890abcdef", description: "Optional stable identifier from the consuming app. When supplied, it must contain 22–128 letters, digits, underscores, or hyphens." },
           ]}
           responseStatus={201}
-          responseMeaning="A sign-in that passes all requirements returns a session and tokens. An MFA-enrolled account returns 202 with data.code MFA_REQUIRED and a pending token."
+          responseMeaning="A sign-in that passes all requirements returns a session and tokens. An email account awaiting verification returns 401 with EMAIL_VERIFICATION_REQUIRED. An MFA-enrolled account whose sign-in contact is verified returns 202 with data.code MFA_REQUIRED and a pending token."
           response={`{
   "message": "Welcome, sam! You are signed in.",
   "data": {
@@ -74,12 +74,29 @@ export default function AuthApiPage() {
     "refreshTokenExpiresAt": "<ISO date-time>"
   }
 }`}
-          errors={["400 · Required fields or request values are invalid.", "401 · App, account, or password is invalid, or the account's email or login phone is not verified. Unknown accounts, wrong passwords, and active login locks receive the same response.", "403 · The app or account is unavailable. If the password matches a deleted account, code ACCOUNT_DELETED includes details.deletedAt; no session is created.", "429 · The per-app and IP login limit or shared service limit was reached. Retry-After gives the wait in seconds.", "503 · Sign-in could not be completed temporarily."]}
+          errors={["400 · Required fields or request values are invalid.", "401 · Wrong passwords, unknown accounts, and active login locks use the generic credentials error. A correct password for an email account that still needs verification returns EMAIL_VERIFICATION_REQUIRED and details.userId. Unverified phone accounts do not receive this email verification code.", "403 · The app, account, or source IP is unavailable. If the password matches a deleted account, code ACCOUNT_DELETED includes details.deletedAt; no session is created.", "429 · The per-app and IP login limit or shared service limit was reached. Retry-After gives the wait in seconds.", "503 · Sign-in could not be completed temporarily."]}
           rateLimit={loginLimit}
           curl={`curl --request POST 'http://localhost:7000/v1/auth/login' \\
   ${appHeaders} \\
   --data '{"identifier":"+6591234567","password":"replace-with-password","deviceId":"device_1234567890abcdef"}'`}
         />
+
+        <Callout title="When an email account needs verification">
+          <p>If the password is correct and the account is eligible in this app, but its email has not been verified, login returns HTTP <code>401</code> with <code>code: EMAIL_VERIFICATION_REQUIRED</code> and <code>details.userId</code>. The response contains no session or tokens. The ID is for the trusted app backend to start email verification. Keep it and the app credential on the backend.</p>
+          <CodeBlock label="Email verification required · HTTP 401">{`{
+  "statusCode": 401,
+  "message": "Verify your email address before signing in to this app.",
+  "error": "Unauthorized",
+  "code": "EMAIL_VERIFICATION_REQUIRED",
+  "details": {
+    "userId": "7c47bd45-7ac4-4674-a667-34d53e72cd4d"
+  },
+  "timestamp": "2026-12-12T09:00:00.000Z",
+  "path": "/v1/auth/login"
+}`}</CodeBlock>
+          <p className="mt-2">The trusted backend reads <code>details.userId</code>, calls <code>POST /v1/challenges/email-verification</code> with that ID and <code>method: "otp"</code>, then sends the returned proof to the recipient through its own mailer. It calls the challenge verify endpoint with the submitted code, then applies the returned action token through <code>PUT /v1/registration/{"{userId}"}/email-verification</code>. After verification succeeds, ask the user to sign in again. See <Link className="underline decoration-primary/50 underline-offset-4 hover:text-foreground" href="/docs/api/challenges/email-verification">the email verification walkthrough</Link> for request and response examples. Wrong-password responses remain generic and contain no account ID.</p>
+          <p className="mt-2">An enrolled MFA account returns HTTP <code>202</code> with <code>MFA_REQUIRED</code> after its sign-in contact passes verification. That response contains a pending token and available factors instead of a completed session.</p>
+        </Callout>
 
         <ApiEndpoint
           id="verify-token"

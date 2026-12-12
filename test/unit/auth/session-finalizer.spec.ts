@@ -91,6 +91,32 @@ describe('SessionFinalizerService', () => {
     expect(loginAttempts.recordSuccess).not.toHaveBeenCalled();
   });
 
+  it('keeps the unverified-email response generic for other session finalization callers', async () => {
+    tx.query.mockImplementation((sql: string) => Promise.resolve(
+      sql.includes('apps.applications') ? [{ id: 'app-a' }] :
+      sql.includes('identity.users') ? [{ ...user, email_verified_at: null }] :
+      sql.includes('count(*)') ? [{ count: 0 }] : [],
+    ));
+
+    await expect(service.execute({
+      appId: 'app-a', appSlug: 'merchant', userId: 'user-a', credentialVersion: '3',
+      expectedLoginContact: { method: 'email', value: 'alex@example.test' },
+    })).rejects.toMatchObject({
+      status: 401,
+      response: {
+        statusCode: 401,
+        error: 'Unauthorized',
+        message: 'Verify your email address before signing in to this app.',
+      },
+    });
+    expect(tx.query).not.toHaveBeenCalledWith(
+      expect.stringContaining('INSERT INTO auth.sessions'), expect.anything(),
+    );
+    expect(tx.query).not.toHaveBeenCalledWith(
+      expect.stringContaining('auth.mfa_pending_signins'), expect.anything(),
+    );
+  });
+
   it('rejects a passwordless completion after the credential version changes', async () => {
     await expect(service.execute({
       appId: 'app-a', appSlug: 'merchant', userId: 'user-a', credentialVersion: '2',

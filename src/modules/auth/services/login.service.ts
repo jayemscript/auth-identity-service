@@ -30,6 +30,7 @@ export class LoginService {
       ipAddress: credential.ipAddress,
       deviceId: credential.deviceId,
       recordPasswordSuccess: true,
+      includeEmailVerificationDetails: true,
     });
     if (!session) throw new ServiceUnavailableException('Sign-in is temporarily unavailable.');
     return session;

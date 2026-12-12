@@ -25,6 +25,7 @@ export interface SessionFinalizationInput {
   ipAddress?: string;
   deviceId?: string;
   recordPasswordSuccess?: boolean;
+  includeEmailVerificationDetails?: boolean;
   requireVerifiedDevice?: boolean;
   markDeviceVerified?: boolean;
   staleStateIsConflict?: boolean;
@@ -192,10 +193,6 @@ export class SessionFinalizerService {
       }
       if (!loginContactVerifiedAt && input.staleStateIsConflict)
         throw new ConflictException('The account sign-in contact is no longer verified. Request a new challenge.');
-      if (!loginContactVerifiedAt)
-        throw new UnauthorizedException(loginMethod === 'phone'
-          ? 'Verify your phone number before signing in to this app.'
-          : 'Verify your email address before signing in to this app.');
 
       if (input.ipAddress)
         await this.securityRules.checkIp(tx, {
@@ -203,6 +200,20 @@ export class SessionFinalizerService {
           ipAddress: input.ipAddress,
           operation: 'login',
         });
+
+      if (!loginContactVerifiedAt) {
+        const message = loginMethod === 'phone'
+          ? 'Verify your phone number before signing in to this app.'
+          : 'Verify your email address before signing in to this app.';
+        if (loginMethod === 'email' && input.includeEmailVerificationDetails) {
+          throw new UnauthorizedException({
+            code: 'EMAIL_VERIFICATION_REQUIRED',
+            message,
+            details: { userId: String(user.id) },
+          });
+        }
+        throw new UnauthorizedException(message);
+      }
 
       if (input.requireVerifiedDevice) {
         if (!input.deviceId || !await this.devices.isVerified(tx, {
