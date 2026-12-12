@@ -39,9 +39,10 @@ security-rules:
 # Each file replaces the active endpoint set for each listed app. Use a new key when changing a URL.
 webhook-endpoints:
 	pnpm exec ts-node -r tsconfig-paths/register src/modules/events/commands/webhook-endpoints.ts $(ENDPOINTS_FILE)
+# Replaces the app's active key and prints the new secret once.
+# Example: make issue-app-credential APP_SLUG=internal-admin
 issue-app-credential:
 	pnpm exec ts-node -r tsconfig-paths/register src/modules/system/commands/app-credentials.ts issue $(APP_SLUG)
-# Replaces the app's active key and prints the new secret once.
 
 test-e2e:
 	pnpm test:e2e
