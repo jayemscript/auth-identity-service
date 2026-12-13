@@ -17,7 +17,11 @@ const pool = new Pool({
   user: process.env.DB_USER,
   password: process.env.DB_PASS,
   database: process.env.DB_NAME,
-  options: '-c search_path=auth,identity,public',
+  // Neon rejects search_path when sent as a PostgreSQL startup parameter.
+  // Set it after the pooled connection is established instead.
+  onConnect: async (client) => {
+    await client.query('SET search_path TO auth, identity, public');
+  },
   ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : false,
 });
 const database = bindBetterAuthToTypeOrmTransaction(pool);
