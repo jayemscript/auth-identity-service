@@ -26,6 +26,17 @@ describe('TotpRecoveryService', () => {
   function createService(options: { validProof?: boolean; boundDeviceHash?: Buffer } = {}) {
     const dbQuery = jest.fn().mockResolvedValue([{ user_id: 'user-id' }]);
     const txQuery = jest.fn(async (sql: string) => {
+      if (sql.includes('FROM auth.mfa_recovery_enrollments e'))
+        return [{
+          id: 'recovery-enrollment-id', user_id: 'user-id', application_id: 'app-id',
+          recovery_digest: Buffer.from('recovery-hash'), credential_version: '2', current_version: '2',
+          encrypted_secret: Buffer.from('encrypted-secret'), device_hash: null, expires_at: future,
+          attempt_count: 0, first_accepted_step: 100, first_code_digest: Buffer.from('first-code'),
+          email: 'user@example.test', deleted_at: null, status: 'active', is_banned: false,
+          ban_expires_at: null,
+        }];
+      if (sql.includes('SELECT id FROM auth.mfa_factors')) return [{ id: 'totp-factor-id' }];
+      if (sql.includes('UPDATE auth.sessions') && sql.includes('RETURNING id')) return [[{ id: 'session-id' }], 1];
       if (sql.includes('FROM challenges.otp_challenges') && sql.includes('FOR UPDATE'))
         return [{
           challenge_id: 'otp-id',
@@ -49,12 +60,13 @@ describe('TotpRecoveryService', () => {
     };
     const mfa = {
       digest: jest.fn((value: string) => Buffer.from(value === pendingToken ? 'pending-hash' : 'recovery-hash')),
-      sameDigest: jest.fn(() => true),
+      sameDigest: jest.fn((value: string) => value === pendingToken),
       generateTotpSecret: jest.fn(() => Buffer.from('totp-secret')),
       encryptSecret: jest.fn(() => Buffer.from('encrypted-secret')),
       totpUri: jest.fn(() => 'otpauth://totp/test'),
       createBackupCodes: jest.fn(() => ({ codes: ['backup'], digests: [Buffer.from('backup-digest')] })),
-      matchingTotpStep: jest.fn(),
+      decryptSecret: jest.fn(() => Buffer.from('totp-secret')),
+      matchingTotpStep: jest.fn().mockResolvedValue(102),
       nextTotpAt: jest.fn(() => new Date(Date.now() + 30_000).toISOString()),
     };
     const challenges = {
@@ -72,6 +84,7 @@ describe('TotpRecoveryService', () => {
       mfa,
       challenges,
       rateLimits,
+      publishEvent,
     };
   }
 
@@ -97,5 +110,17 @@ describe('TotpRecoveryService', () => {
     const { service } = createService({ boundDeviceHash: Buffer.from('device-hash') });
 
     await expect(service.verify('app-id', 'otp-id', pendingToken, '123456')).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('publishes each revoked session using the UPDATE RETURNING row ID', async () => {
+    const { service, publishEvent } = createService();
+
+    const result = await service.confirm('app-id', 'recovery-id', '654321');
+
+    expect(result).toMatchObject({ signInRequired: true });
+    const revokedEvent = publishEvent.execute.mock.calls
+      .map(([, event]) => event)
+      .find((event) => event.eventType === 'session.revoked');
+    expect(revokedEvent).toMatchObject({ aggregateType: 'session', aggregateId: 'session-id' });
   });
 });

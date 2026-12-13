@@ -1,7 +1,9 @@
 import {
   BadRequestException,
   ConflictException,
+  HttpException,
   Injectable,
+  Logger,
 } from '@nestjs/common';
 import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { DataSource } from 'typeorm';
@@ -12,11 +14,13 @@ import { AuditLogService } from '../security/services/audit-log.service';
 import { UserDevicesService } from '../security/services/user-devices.service';
 import { PublishDomainEventService } from '../events/services/publish-domain-event.service';
 import { MfaCryptographyService } from './mfa-cryptography.service';
+import { unwrapQueryRows } from '../../common/database';
 
 type RecoveryBinding = { pendingDigest: string; deviceHash: string | null };
 
 @Injectable()
 export class TotpRecoveryService {
+  private readonly logger = new Logger(TotpRecoveryService.name);
   constructor(
     private readonly db: DataSource,
     private readonly mfa: MfaCryptographyService,
@@ -170,15 +174,19 @@ export class TotpRecoveryService {
   async confirm(appId: string, recoveryId: string, code: string, deviceId?: string) {
     this.requireString(recoveryId, 'recoveryId');
     if (typeof code !== 'string' || !/^\d{6}$/.test(code)) throw new BadRequestException('code must be a six-digit string.');
+    let stage = 'load-recovery';
+    try {
     const [target] = await this.db.query(
       `SELECT user_id FROM auth.mfa_recovery_enrollments WHERE application_id = $1 AND recovery_digest = $2`,
       [appId, this.mfa.digest(recoveryId, 'totp-recovery-id')],
     );
     if (!target) throw new BadRequestException('Recovery setup is invalid or expired. Start again.');
+    stage = 'rate-limit';
     const limit = await this.rateLimits.consume(`totp-recovery:confirm:${appId}:${target.user_id}`, 5);
     if (!limit.allowed) throw new MfaThrottledException(limit.retryAfterSeconds);
     const codes = this.mfa.createBackupCodes();
     const result = await this.db.transaction(async (tx) => {
+      stage = 'lock-recovery-and-account';
       const [enrollment] = await tx.query(
         `SELECT e.*, u.credential_version AS current_version, u.email::text AS email,
                 u.deleted_at, c.status, c.is_banned, c.ban_expires_at
@@ -197,6 +205,7 @@ export class TotpRecoveryService {
         throw new BadRequestException('Recovery setup expired or is no longer eligible. Start again.');
       this.assertDeviceBinding(appId, enrollment.user_id, enrollment.device_hash, deviceId);
       if (Number(enrollment.attempt_count) >= 5) throw new BadRequestException('Recovery attempts are exhausted. Start again.');
+      stage = 'verify-new-totp';
       const step = await this.mfa.matchingTotpStep(this.mfa.decryptSecret(Buffer.from(enrollment.encrypted_secret)), code);
       if (step === undefined) {
         await tx.query('UPDATE auth.mfa_recovery_enrollments SET attempt_count = attempt_count + 1 WHERE id = $1', [enrollment.id]);
@@ -216,21 +225,31 @@ export class TotpRecoveryService {
       );
       if (!factor) throw new ConflictException('The TOTP factor is no longer enrolled. Start a new sign-in.');
 
+      stage = 'replace-totp-factor';
       await tx.query(`UPDATE auth.mfa_factors SET encrypted_secret = $3, last_accepted_step = $4, updated_at = now()
         WHERE application_id = $1 AND user_id = $2 AND method = 'totp'`, [appId, enrollment.user_id, enrollment.encrypted_secret, step]);
+      stage = 'rotate-backup-codes';
       await tx.query('DELETE FROM auth.mfa_backup_codes WHERE application_id = $1 AND user_id = $2', [appId, enrollment.user_id]);
       for (const digest of codes.digests)
         await tx.query('INSERT INTO auth.mfa_backup_codes(application_id, user_id, code_digest) VALUES ($1, $2, $3)', [appId, enrollment.user_id, digest]);
+      stage = 'increment-credential-version';
       await tx.query('UPDATE identity.users SET credential_version = credential_version + 1, updated_at = now() WHERE id = $1 AND application_id = $2', [enrollment.user_id, appId]);
-      const sessions = await tx.query(`UPDATE auth.sessions SET revoked_at = now(), updated_at = now()
-        WHERE application_id = $1 AND user_id = $2 AND revoked_at IS NULL AND deleted_at IS NULL RETURNING id`, [appId, enrollment.user_id]);
+      stage = 'revoke-sessions';
+      const sessions = unwrapQueryRows<{ id: string }>(await tx.query(
+        `UPDATE auth.sessions SET revoked_at = now(), updated_at = now()
+         WHERE application_id = $1 AND user_id = $2 AND revoked_at IS NULL AND deleted_at IS NULL RETURNING id`,
+        [appId, enrollment.user_id],
+      ));
+      stage = 'invalidate-trusted-devices';
       await tx.query('UPDATE security.user_devices SET verified_credential_version = NULL WHERE application_id = $1 AND user_id = $2', [appId, enrollment.user_id]);
+      stage = 'clear-pending-authentication';
       await tx.query('DELETE FROM auth.mfa_pending_signins WHERE application_id = $1 AND user_id = $2', [appId, enrollment.user_id]);
       await tx.query('DELETE FROM auth.mfa_enrollments WHERE application_id = $1 AND user_id = $2', [appId, enrollment.user_id]);
       await tx.query('DELETE FROM auth.mfa_phone_challenges WHERE application_id = $1 AND user_id = $2', [appId, enrollment.user_id]);
       await tx.query('DELETE FROM auth.mfa_passkey_ceremonies WHERE application_id = $1 AND user_id = $2', [appId, enrollment.user_id]);
       await tx.query('DELETE FROM auth.mfa_recovery_enrollments WHERE application_id = $1 AND user_id = $2', [appId, enrollment.user_id]);
       const recoveredAt = new Date().toISOString();
+      stage = 'write-audit-events-and-notification';
       await this.audit.execute(tx, { applicationId: appId, actorUserId: enrollment.user_id, targetUserId: enrollment.user_id,
         action: 'mfa.totp.recovered', changes: { revokedSessions: sessions.length } });
       for (const session of sessions)
@@ -247,6 +266,10 @@ export class TotpRecoveryService {
     return result.kind === 'first'
       ? { confirmed: false, nextCodeAt: result.nextCodeAt }
       : { backupCodes: codes.codes, recoveredAt: result.recoveredAt, signInRequired: true };
+    } catch (error) {
+      if (!(error instanceof HttpException)) this.logUnexpectedFailure(stage, error);
+      throw error;
+    }
   }
 
   private requireString(value: unknown, name: string): asserts value is string {
@@ -262,5 +285,25 @@ export class TotpRecoveryService {
     const expected = Buffer.from(stored);
     if (digest.length !== expected.length || !timingSafeEqual(digest, expected))
       throw new BadRequestException('The original deviceId does not match this recovery.');
+  }
+
+  private logUnexpectedFailure(stage: string, error: unknown): void {
+    const value = (error && typeof error === 'object' ? error : {}) as {
+      name?: string;
+      code?: string;
+      constraint?: string;
+      table?: string;
+      column?: string;
+      driverError?: { code?: string; constraint?: string; table?: string; column?: string };
+    };
+    const driver = value.driverError;
+    this.logger.error(JSON.stringify({
+      stage,
+      name: value.name ?? 'UnknownError',
+      code: driver?.code ?? value.code ?? null,
+      constraint: driver?.constraint ?? value.constraint ?? null,
+      table: driver?.table ?? value.table ?? null,
+      column: driver?.column ?? value.column ?? null,
+    }));
   }
 }
