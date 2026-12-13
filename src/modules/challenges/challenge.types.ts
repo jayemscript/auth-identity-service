@@ -9,6 +9,7 @@ export const CHALLENGE_PURPOSES = [
   'invitation',
   'passwordless-login',
   'device-verification',
+  'totp-recovery',
 ] as const;
 
 export type ChallengePurpose = (typeof CHALLENGE_PURPOSES)[number];

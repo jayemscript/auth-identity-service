@@ -136,7 +136,7 @@ export default function SmsMfaPage() {
         />
 
         <ApiModulePagination
-          previous={{ title: "Set up an authenticator", href: "/docs/api/challenges/totp-enrollment" }}
+          previous={{ title: "Recover a lost authenticator", href: "/docs/api/challenges/totp-recovery" }}
           next={{ title: "Set up passkeys", href: "/docs/api/challenges/passkeys" }}
         />
       </div>

@@ -6,6 +6,7 @@ export const DOMAIN_EVENT_TYPES = [
   'user.password.changed',
   'user.deleted',
   'user.restored',
+  'user.mfa.totp.recovered',
   'session.created',
   'session.revoked',
 ] as const;

@@ -19,6 +19,11 @@ const jobs = [
     details: "Sets deleted_at on login attempts after 30 days, lockouts 30 days after they expire, security events after 90 days, and audit logs after one year.",
   },
   {
+    time: "Hourly at :55 UTC",
+    name: "MFA state cleanup",
+    details: "Removes expired MFA enrollments, pending sign-ins, SMS challenges, passkey ceremonies, and TOTP recovery enrollments. Recovery notifications remain until the app acknowledges delivery.",
+  },
+  {
     time: "Hourly at :30 UTC",
     name: "Event cleanup",
     details: "Sets deleted_at on delivered and dead webhook deliveries 90 days after completion. Pending and retryable failed deliveries are kept. Domain events are archived only after 90 days and after every referencing delivery is archived.",

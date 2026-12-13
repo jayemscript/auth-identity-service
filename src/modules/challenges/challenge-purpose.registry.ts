@@ -10,6 +10,7 @@ export interface ChallengePurposeDefinition {
 
 const emailMethods: readonly ChallengeMethod[] = ['otp', 'token'];
 const tokenOnly: readonly ChallengeMethod[] = ['token'];
+const otpOnly: readonly ChallengeMethod[] = ['otp'];
 
 export const CHALLENGE_PURPOSE_REGISTRY = {
   'email-verification': {
@@ -79,6 +80,13 @@ export const CHALLENGE_PURPOSE_REGISTRY = {
     methods: emailMethods,
     defaultMethod: 'otp',
     expirySeconds: { otp: 300, token: 900 },
+    maxAttempts: 5,
+    recentSessionRequired: false,
+  },
+  'totp-recovery': {
+    methods: otpOnly,
+    defaultMethod: 'otp',
+    expirySeconds: { otp: 300, token: 300 },
     maxAttempts: 5,
     recentSessionRequired: false,
   },

@@ -1,0 +1,45 @@
+import type { Metadata } from "next";
+import { ApiEndpoint, ApiModulePagination } from "@/components/site/api-docs";
+import { Callout, DocsPage } from "@/components/site/docs-layout";
+
+export const metadata: Metadata = {
+  title: "Recover a lost authenticator · API Reference",
+  description: "Replace a lost TOTP authenticator with a verified email challenge.",
+};
+
+const appHeaders = "--header 'X-App-Id: your-app-slug' --header 'X-API-Key: your-credential-id.your-secret' --header 'Content-Type: application/json'";
+const curl = (method: string, path: string, body?: unknown) =>
+  "curl --request " + method + " 'http://localhost:7000" + path + "' \\\n  " + appHeaders +
+  (body === undefined ? "" : " \\\n  --data '" + JSON.stringify(body) + "'");
+
+export default function TotpRecoveryPage() {
+  const pendingToken = "replace-with-pending-token";
+  const deviceId = "device_1234567890abcdef";
+  const recoveryId = "replace-with-recovery-id";
+  return (
+    <DocsPage title="Recover a lost authenticator" description="A self-service email OTP flow lets a user replace a lost TOTP authenticator, then sign in again with the new one.">
+      <div className="space-y-5">
+        <Callout title="Recovery does not sign the user in">
+          <p>The user first completes password sign-in and receives <code>MFA_REQUIRED</code>. Your trusted backend requests and delivers the email code using its own mailer. The verified code grants permission to set up a replacement authenticator only. After confirming two TOTP codes, the user signs in again. This is available only for an active account with a verified email and enrolled TOTP.</p>
+        </Callout>
+
+        <ApiEndpoint id="totp-recovery-issue" method="POST" path="/v1/challenges/totp-recovery" title="1. Request an email recovery code" summary="Issue an OTP for the verified email on the account associated with a current password-based MFA continuation." authorization="Use the same app credential as sign-in. No user access token is issued. Include deviceId when the pending sign-in is device-bound." requestExample={JSON.stringify({ pendingToken, deviceId }, null, 2)} responseStatus={202} responseMeaning="The proof and recipient go only to the trusted app backend. Deliver the code with the app's email provider. Reissuing replaces the previous recovery code." response={JSON.stringify({ message: "Recovery code issued.", data: { challengeId: "otp_example", method: "otp", expiresAt: "<ISO date-time>", proof: "482951", recipientEmail: "user@example.test" } }, null, 2)} errors={["400 · Pending sign-in is invalid, expired, ineligible, or attempts are exhausted.", "401 · App credential is missing or invalid.", "403 · Credential does not belong to this app.", "429 · Too many recovery requests. Follow Retry-After.", "503 · Challenge configuration or storage is unavailable."]} curl={curl("POST", "/v1/challenges/totp-recovery", { pendingToken, deviceId })} />
+
+        <ApiEndpoint id="totp-recovery-verify" method="POST" path="/v1/challenges/totp-recovery/:challengeId/verify" title="2. Verify the email code" summary="Consume the emailed OTP and start a short-lived authenticator replacement setup." authorization="Use the same app credential and pending token used to request the code. Include the same deviceId if device-bound." requestExample={JSON.stringify({ pendingToken, proof: "482951", deviceId }, null, 2)} responseStatus={200} responseMeaning="The recoveryId and otpauthUri are temporary setup material. Display the QR code only to this user and do not log these values." response={JSON.stringify({ message: "Email verified. Set up your new authenticator.", data: { recoveryId, otpauthUri: "otpauth://totp/Auth%20Identity:user%40example.test?secret=<temporary-secret>", expiresAt: "<ISO date-time>" } }, null, 2)} errors={["400 · Code is wrong, expired, exhausted, or already used.", "401 · App credential is missing or invalid.", "403 · Credential does not belong to this app.", "409 · Pending sign-in or account state changed; start sign-in again.", "429 · Too many requests. Follow Retry-After.", "503 · Challenge or TOTP storage is unavailable."]} curl={curl("POST", "/v1/challenges/totp-recovery/replace-with-challenge-id/verify", { pendingToken, proof: "482951", deviceId })} />
+
+        <ApiEndpoint id="totp-recovery-confirm-first" method="POST" path="/v1/mfa/totp/recovery/confirm" title="3a. Confirm the first authenticator code" summary="Submit the first six-digit TOTP code. Wait for a later 30-second code before confirming again." authorization="Use the same app credential. Include the original deviceId when the sign-in was device-bound." requestExample={JSON.stringify({ recoveryId, code: "123456", deviceId }, null, 2)} responseStatus={202} responseMeaning="Replacement is still pending. The original TOTP and backup codes remain active until a second distinct time-step code succeeds." response={JSON.stringify({ message: "First code confirmed. Wait for the next authenticator code.", data: { confirmed: false, nextCodeAt: "<ISO date-time>" } }, null, 2)} errors={["400 · Code or recovery ID is invalid, or attempts are exhausted.", "409 · Account changed or this is not a later TOTP time step.", "429 · Too many requests. Follow Retry-After.", "503 · TOTP encryption or storage is unavailable."]} curl={curl("POST", "/v1/mfa/totp/recovery/confirm", { recoveryId, code: "123456", deviceId })} />
+
+        <ApiEndpoint id="totp-recovery-confirm-second" method="POST" path="/v1/mfa/totp/recovery/confirm" title="3b. Confirm the next code and replace TOTP" summary="Submit a different valid code from a later 30-second authenticator period." authorization="Use the same app credential and original deviceId when device-bound." requestExample={JSON.stringify({ recoveryId, code: "654321", deviceId }, null, 2)} responseStatus={200} responseMeaning="TOTP is replaced, backup codes are rotated, sessions and trusted-device markers are invalidated, and the user must sign in again. Save the backup codes now; they are shown once." response={JSON.stringify({ message: "Authenticator replaced. Sign in again.", data: { backupCodes: ["<one-time-code-1>", "<one-time-code-2>", "..."], recoveredAt: "<ISO date-time>", signInRequired: true } }, null, 2)} errors={["400 · Code is invalid, recovery expired, or attempts are exhausted.", "409 · Wait for a different code from a later 30-second time step.", "429 · Too many requests. Follow Retry-After.", "503 · Recovery or notification storage is unavailable."]} curl={curl("POST", "/v1/mfa/totp/recovery/confirm", { recoveryId, code: "654321", deviceId })} />
+
+        <ApiEndpoint id="totp-recovery-notifications" method="GET" path="/v1/mfa/totp/recovery/notifications" title="4. Retrieve owner notifications" summary="Poll for account-owner notifications queued after an authenticator replacement." authorization="Use the app credential on your trusted backend. No user session is required." responseStatus={200} responseMeaning="Send each notification to the verified recipient, then acknowledge it. Pending notifications remain available for retry." response={JSON.stringify({ message: "Pending MFA recovery notifications.", data: [{ notificationId: "notification-uuid", userId: "account-uuid", recipientEmail: "user@example.test", recoveredAt: "<ISO date-time>" }] }, null, 2)} errors={["401 · App credential is missing or invalid.", "403 · Credential does not belong to this app.", "503 · Notification storage is unavailable."]} curl={curl("GET", "/v1/mfa/totp/recovery/notifications")} />
+
+        <ApiEndpoint id="totp-recovery-ack" method="POST" path="/v1/mfa/totp/recovery/notifications/:notificationId/ack" title="5. Acknowledge notification delivery" summary="Mark a notification as delivered. Repeated acknowledgments are safe." authorization="Use the app credential on the trusted backend." requestExample="No request body." responseStatus={200} responseMeaning="Acknowledgment is idempotent. Never put passwords, OTPs, backup codes, or setup secrets in the notification." response={JSON.stringify({ message: "Notification acknowledged.", data: { notificationId: "notification-uuid" } }, null, 2)} errors={["401 · App credential is missing or invalid.", "403 · Credential does not belong to this app.", "503 · Notification storage is unavailable."]} curl={curl("POST", "/v1/mfa/totp/recovery/notifications/notification-uuid/ack")} />
+
+        <Callout title="Expiry and retry behavior">
+          <p>Email codes last up to five minutes and allow five attempts. Recovery setup lasts ten minutes and allows five TOTP attempts. Wrong codes can be retried while attempts remain. An expired or exhausted flow starts again from password sign-in. Abandoning setup leaves the original authenticator and backup codes active. The app should send the owner notification after successful replacement.</p>
+        </Callout>
+        <ApiModulePagination previous={{ title: "Set up an authenticator", href: "/docs/api/challenges/totp-enrollment" }} next={{ title: "Set up SMS verification", href: "/docs/api/challenges/sms-mfa" }} />
+      </div>
+    </DocsPage>
+  );
+}

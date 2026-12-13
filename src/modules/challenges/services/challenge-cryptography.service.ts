@@ -1,6 +1,6 @@
 import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { createHmac, randomBytes, randomInt, randomUUID } from 'node:crypto';
+import { createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { ChallengeMethod } from '../challenge.types';
 
 @Injectable()
@@ -15,6 +15,12 @@ export class ChallengeCryptographyService {
 
   digest(value: string): string {
     return createHmac('sha256', this.requireSecret()).update(value).digest('hex');
+  }
+
+  matchesDigest(value: string, stored: Buffer | string): boolean {
+    const actual = Buffer.from(this.digest(value), 'hex');
+    const expected = Buffer.isBuffer(stored) ? Buffer.from(stored.toString(), 'hex') : Buffer.from(stored, 'hex');
+    return actual.length === expected.length && actual.length > 0 && timingSafeEqual(actual, expected);
   }
 
   newProof(method: ChallengeMethod): string {

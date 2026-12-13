@@ -13,6 +13,8 @@ const relationships = [
   ["identity.users", "identity.user_configs", "user_id"],
   ["identity.users", "auth.sessions", "user_id + application_id"],
   ["identity.users", "challenges.otp_challenges", "user_id + application_id"],
+  ["identity.users", "auth.mfa_recovery_enrollments", "user_id + application_id"],
+  ["identity.users", "auth.mfa_recovery_notifications", "user_id + application_id"],
   ["apps.applications", "auth.phone_registration_challenges", "application_id + phone_number"],
   ["apps.applications", "apps.application_credentials", "application_id"],
 ];
@@ -59,6 +61,7 @@ export default function DatabasePage() {
           <p>`auth.sessions` references the local user and application. Login, refresh, token verification, and self-service session routes all check the matching application.</p>
           <p>`challenges.otp_challenges` stores OTP digests and account bindings. Token proofs and action tokens remain in process memory. Email verification is recorded on the app-local user.</p>
           <p>`auth.phone_registration_challenges` stores SMS signup code digests before the user exists. The service returns the proof to the trusted app backend, which owns delivery. Successful code verification and account creation share one transaction.</p>
+          <p>Recovery enrollments store a keyed recovery-ID digest, an encrypted temporary TOTP secret, confirmation progress, device binding, attempt count, credential version, and expiry. Recovery notifications remain queued until the app acknowledges delivery. Recovery does not create or return a normal session token.</p>
           <Callout title="Business access stays with the app">
             <p>This service authenticates local accounts. Each consuming app continues to manage its own business roles and permissions.</p>
           </Callout>

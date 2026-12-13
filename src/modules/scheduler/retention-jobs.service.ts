@@ -50,6 +50,18 @@ const DELETE_EXPIRED_MFA_ENROLLMENTS = `
     RETURNING 1
   ) SELECT count(*)::int AS deleted_count FROM deleted`;
 
+const DELETE_EXPIRED_MFA_RECOVERY_ENROLLMENTS = `
+  WITH expired AS (
+    SELECT id FROM auth.mfa_recovery_enrollments
+    WHERE expires_at < now()
+    ORDER BY expires_at, id
+    LIMIT $1 FOR UPDATE SKIP LOCKED
+  ), deleted AS (
+    DELETE FROM auth.mfa_recovery_enrollments enrollment
+    USING expired WHERE enrollment.id = expired.id
+    RETURNING 1
+  ) SELECT count(*)::int AS deleted_count FROM deleted`;
+
 const DELETE_EXPIRED_MFA_PENDING_SIGNINS = `
   WITH expired AS (
     SELECT id FROM auth.mfa_pending_signins
@@ -294,6 +306,7 @@ export class RetentionJobsService {
   cleanupExpiredMfaState(): Promise<void> {
     return this.jobs.run('cleanup-expired-mfa-state', async (manager) => ({
       expiredMfaEnrollmentsDeleted: await this.archiveInBatches(manager, DELETE_EXPIRED_MFA_ENROLLMENTS),
+      expiredMfaRecoveryEnrollmentsDeleted: await this.archiveInBatches(manager, DELETE_EXPIRED_MFA_RECOVERY_ENROLLMENTS),
       expiredMfaPendingSigninsDeleted: await this.archiveInBatches(manager, DELETE_EXPIRED_MFA_PENDING_SIGNINS),
       expiredMfaPhoneChallengesDeleted: await this.archiveInBatches(manager, DELETE_EXPIRED_MFA_PHONE_CHALLENGES),
       expiredMfaPasskeyCeremoniesDeleted: await this.archiveInBatches(manager, DELETE_EXPIRED_MFA_PASSKEY_CEREMONIES),

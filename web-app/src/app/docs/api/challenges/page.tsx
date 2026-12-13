@@ -32,6 +32,12 @@ const authenticationChallenges = [
     methods: "TOTP",
   },
   {
+    slug: "totp-recovery",
+    title: "Recover a lost authenticator",
+    description: "Use a verified email OTP to replace TOTP, rotate backup codes, and sign in again.",
+    methods: "Email OTP",
+  },
+  {
     slug: "sms-mfa",
     title: "Set up SMS MFA",
     description: "Verify a phone number and add app-delivered SMS as one of the account's MFA methods.",

@@ -87,7 +87,7 @@ export default function TotpEnrollmentPage() {
 
         <ApiModulePagination
           previous={{ title: "New-device verification", href: "/docs/api/challenges/device-verification" }}
-          next={{ title: "Set up SMS verification", href: "/docs/api/challenges/sms-mfa" }}
+          next={{ title: "Recover a lost authenticator", href: "/docs/api/challenges/totp-recovery" }}
         />
       </div>
     </DocsPage>

@@ -1,6 +1,6 @@
 # S03 · Multi-factor authentication
 
-**Status:** multi-method support implemented; migration and manual verification remain.
+**Status:** multi-method support and self-service TOTP recovery implemented; apply the forward migrations and verify each flow before production use.
 **Dependencies:** S01 app-local identities and challenge controls; S02 shared session finalizer, passwordless sign-in, and device verification.
 
 ## Behavior
@@ -72,6 +72,21 @@ The deployment sets `MFA_PASSKEY_APPS_CONFIG` to JSON keyed by app slug, with ea
 
 The service stores credential IDs, public keys, counters, transports, device type, and backup state. It requires the configured RP ID and exact origin, requires user verification, advances credential counters atomically, and consumes ceremonies once. The authenticator keeps its private key, PIN, and biometric data. Postman can exercise HTTP contracts and error cases; a browser or virtual authenticator is needed for a successful ceremony.
 
+## S03.4 · Self-service TOTP recovery by email
+
+When a user cannot use TOTP or a backup code, a current password-based MFA continuation can request an OTP at the account's already verified email. The consuming app sends that OTP through its own mailer; Auth & Identity has no email sender. The recovery proof authorizes authenticator setup only and never issues an access token or session. Passwordless pending sign-ins, accounts without verified email, and accounts without active TOTP cannot use this path.
+
+| Step | Endpoint | Request | Result |
+| --- | --- | --- | --- |
+| Issue | `POST /v1/challenges/totp-recovery` | `pendingToken` and the original `deviceId` when bound | `202` with `challengeId`, OTP `proof`, recipient, and expiry for trusted-backend delivery. |
+| Verify | `POST /v1/challenges/totp-recovery/:challengeId/verify` | Same `pendingToken`, email `proof`, and bound `deviceId` | `200` with short-lived `recoveryId` and replacement `otpauthUri`. |
+| Confirm | `POST /v1/mfa/totp/recovery/confirm` | `recoveryId`, TOTP `code`, and bound `deviceId` | First code gives `202`; a later valid code from another time step replaces the factor and returns new backup codes with `signInRequired: true`. |
+| Notify | `GET /v1/mfa/totp/recovery/notifications` then `POST /v1/mfa/totp/recovery/notifications/:notificationId/ack` | App credential | Poll and acknowledge the owner notification after delivery. |
+
+OTP proofs last at most five minutes and allow five attempts. Recovery setup lasts ten minutes and also allows five attempts. Reissue replaces the old OTP for that app and account. Pending sign-in attempts are shared with the original MFA continuation. The original authenticator and backup codes remain valid until the replacement confirmation transaction commits. That transaction rotates backup codes, increments credential version, revokes account sessions, invalidates trusted-device markers and pending sign-ins, records an audit entry, publishes `user.mfa.totp.recovered`, and queues an app-scoped notification. Other enrolled methods are preserved. Abandoned recovery leaves the original factor intact.
+
+Use the [TOTP recovery API guide](../../web-app/src/app/docs/api/challenges/totp-recovery/page.tsx) for request and response examples and copyable cURL. In Postman, sign in with password, request the recovery code, copy `proof` into verify, scan the returned URI, confirm once, wait for a later 30-second TOTP step, confirm again, then sign in with the replacement factor. Include the same device ID on every step when the original continuation was device-bound. Check wrong app or device, expiry, replay, attempts, and that no recovery response contains session tokens.
+
 ## Storage and migrations
 
 Apply the forward migrations in order; no rebootstrap is required:
@@ -80,8 +95,10 @@ Apply the forward migrations in order; no rebootstrap is required:
 2. `1764000000007-MfaVerifiedPhone`: `identity.users.phone_verified_at` and `auth.mfa_phone_challenges`.
 3. `1764000000008-MfaPasskeys`: `auth.mfa_passkey_credentials` and `auth.mfa_passkey_ceremonies`.
 4. `1764000000009-MultipleMfaMethods`: replace the one-factor-per-account constraint with a unique app/account/method constraint. Apply the migration and deploy the matching backend together.
+5. `1764000000010-PhoneRegistration`: existing phone-registration migration, which runs before recovery in the current chain.
+6. `1764000000011-TotpRecovery`: allow the `totp-recovery` OTP purpose and add pending replacement-enrollment and notification tables. Preserve the migration chain and run `make run_migration` before deploying the recovery routes.
 
-All factor/challenge rows are scoped to `(application_id, user_id)` with composite foreign keys. `auth.mfa_factors` enforces one row per method per app-local account. Pending enrollments, SMS challenges, and WebAuthn ceremonies have expiry indexes. Backup codes use a partial index for unused codes. Passkey IDs are unique per app. Scheduler cleanup removes expired enrollments, pending sign-ins, phone challenges, and ceremonies. Existing factors, credentials, and backup codes are preserved by the forward migration. Existing users need no rebootstrap. A factor replaced before this migration must be enrolled again if the user wants it back.
+All factor/challenge rows are scoped to `(application_id, user_id)` with composite foreign keys. `auth.mfa_factors` enforces one row per method per app-local account. Pending enrollments, SMS challenges, WebAuthn ceremonies, and recovery enrollments have expiry indexes. Backup codes use a partial index for unused codes. Passkey IDs are unique per app. Scheduler cleanup removes expired enrollments, pending sign-ins, phone challenges, passkey ceremonies, and TOTP recovery enrollments. Existing factors, credentials, and backup codes are preserved by the forward migration. Existing users need no rebootstrap.
 
 Proof/code values are returned only to the authenticated app backend and are not written to logs, audit records, or events. TOTP secrets are encrypted; backup and pending tokens are stored as keyed digests. Sensitive responses set `Cache-Control: no-store`. Missing cryptographic configuration or unavailable storage returns `503`; invalid, expired, exhausted, or replayed proofs return `400`; stale account state after valid proof returns `409`; authorization failures return `401` or `403`; rate limits return `429` with `Retry-After`.
 

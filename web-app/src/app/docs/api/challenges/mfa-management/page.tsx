@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 
 import { ApiEndpoint, ApiModulePagination } from "@/components/site/api-docs";
 import { Callout, DocsPage } from "@/components/site/docs-layout";
@@ -19,6 +20,9 @@ export default function MfaManagementPage() {
       description="Show an account’s enrolled methods, remove one method, replace backup codes, or disable MFA."
     >
       <div className="space-y-5">
+        <Callout title="Lost authenticator">
+          <p>Users who can still use a backup code or another enrolled factor should sign in with it before changing MFA. If TOTP and backup codes are unavailable, the trusted app can offer <Link className="underline underline-offset-4" href="/docs/api/challenges/totp-recovery">self-service email recovery</Link>. It replaces TOTP and backup codes and requires a fresh sign-in.</p>
+        </Callout>
         <Callout title="Use a recent MFA sign-in for changes">
           <p>To remove a method, regenerate backup codes, or disable MFA, use the current password and an access token from a session that passed MFA within the last ten minutes. Removing a method keeps the other methods enabled and revokes the account’s sessions.</p>
         </Callout>

@@ -212,7 +212,7 @@ export default function MfaSignInPage() {
         />
 
         <DocSection title="Passkey testing note">
-          <p>A successful passkey assertion needs a browser or virtual authenticator; Postman can send the request but cannot create the assertion. See the <Link className="underline underline-offset-4" href="/docs/api/challenges/passkeys">Passkeys guide</Link> for registration, browser options, and ceremony details. You can <Link className="underline underline-offset-4" href="/docs/api/challenges/mfa-management">regenerate backup codes</Link> from account settings.</p>
+          <p>A successful passkey assertion needs a browser or virtual authenticator; Postman can send the request but cannot create the assertion. See the <Link className="underline underline-offset-4" href="/docs/api/challenges/passkeys">Passkeys guide</Link> for registration, browser options, and ceremony details. You can <Link className="underline underline-offset-4" href="/docs/api/challenges/mfa-management">regenerate backup codes</Link> from account settings. If the user lost TOTP and all backup codes, see <Link className="underline underline-offset-4" href="/docs/api/challenges/totp-recovery">self-service TOTP recovery by email</Link>.</p>
         </DocSection>
 
         <ApiModulePagination

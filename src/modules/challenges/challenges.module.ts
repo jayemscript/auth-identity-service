@@ -35,10 +35,14 @@ import { MfaAuthController } from '../mfa/mfa-auth.controller';
 import { TrustedDeviceController } from '../mfa/trusted-device.controller';
 import { MfaPhoneManagementController, MfaPhoneSignInController } from '../mfa/mfa-phone.controller';
 import { MfaPasskeyManagementController, MfaPasskeySignInController } from '../mfa/mfa-passkey.controller';
+import { TotpRecoveryService } from '../mfa/totp-recovery.service';
+import { TotpRecoveryChallengeController, TotpRecoveryConfirmController, TotpRecoveryNotificationsController } from './controllers/totp-recovery.controller';
 
 @Module({
   imports: [AuthModule, SecurityModule, EventsModule, RateLimiterModule, MfaModule],
   controllers: [
+    // Register the static totp-recovery routes before the generic :purpose challenge routes.
+    TotpRecoveryChallengeController,
     ChallengeController,
     PasswordResetController,
     EmailChangeController,
@@ -55,6 +59,8 @@ import { MfaPasskeyManagementController, MfaPasskeySignInController } from '../m
     MfaPhoneSignInController,
     MfaPasskeyManagementController,
     MfaPasskeySignInController,
+    TotpRecoveryConfirmController,
+    TotpRecoveryNotificationsController,
   ],
   providers: [
     ApiKeyGuard,
@@ -74,6 +80,7 @@ import { MfaPasskeyManagementController, MfaPasskeySignInController } from '../m
     AccountDeletionApplyService,
     AccountRecoveryApplyService,
     AccountUnlockApplyService,
+    TotpRecoveryService,
   ],
   exports: [EmailVerificationApplyService, ChallengeCryptographyService],
 })
