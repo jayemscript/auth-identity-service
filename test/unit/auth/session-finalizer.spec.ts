@@ -166,4 +166,20 @@ describe('SessionFinalizerService', () => {
       eventType: 'session.revoked', aggregateId: 'old-session',
     }));
   });
+
+  it('keeps failed MFA attempts retryable until the fifth attempt', async () => {
+    const pending = { id: 'pending-id', attempt_count: 0 };
+
+    await expect((service as any).recordInvalidMfaAttempt(tx, pending))
+      .resolves.toEqual({ invalidAttemptsRemaining: 4 });
+    await expect((service as any).recordInvalidMfaAttempt(tx, { ...pending, attempt_count: 3 }))
+      .resolves.toEqual({ invalidAttemptsRemaining: 1 });
+    await expect((service as any).recordInvalidMfaAttempt(tx, { ...pending, attempt_count: 4 }))
+      .resolves.toEqual({ invalidAttemptsRemaining: 0 });
+
+    expect(tx.query).toHaveBeenCalledWith(
+      expect.stringContaining('attempt_count = $2::smallint'),
+      ['pending-id', 5],
+    );
+  });
 });

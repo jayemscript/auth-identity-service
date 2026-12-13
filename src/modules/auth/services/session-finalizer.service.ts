@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, HttpException, Injectable, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, HttpException, Injectable, Logger, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { DataSource } from 'typeorm';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -55,6 +55,8 @@ export interface MfaCompletionInput {
 
 @Injectable()
 export class SessionFinalizerService {
+  private readonly logger = new Logger(SessionFinalizerService.name);
+
   constructor(
     private readonly jwt: JwtService,
     private readonly dataSource: DataSource,
@@ -90,8 +92,10 @@ export class SessionFinalizerService {
     passkey?: MfaCompletionInput['passkey'];
     verificationRateLimited?: boolean;
   }): Promise<FinalizedSession> {
+    let stage = 'prepare';
     try {
       const tokenDigest = this.mfaCryptography.digest(input.pendingToken, 'pending-signin-token');
+      stage = 'load-pending-sign-in';
       const [pending] = await this.dataSource.query(
         `SELECT p.user_id, p.credential_version, p.identifier_hash
          FROM auth.mfa_pending_signins p
@@ -102,12 +106,14 @@ export class SessionFinalizerService {
       if (!pending) throw new BadRequestException('The MFA continuation is invalid, expired, or already used.');
 
       if (!input.verificationRateLimited) {
+        stage = 'check-verification-rate-limit';
         const rate = await this.rateLimits.consume(`mfa-verify:${input.appId}:${pending.user_id}`, 5);
         if (!rate.allowed) throw new MfaThrottledException(rate.retryAfterSeconds);
       }
       const identifierHash = pending.identifier_hash
         ? Buffer.isBuffer(pending.identifier_hash) ? pending.identifier_hash.toString('hex') : String(pending.identifier_hash)
         : digestLoginSubject(String(pending.user_id), process.env.LOGIN_SUBJECT_HMAC_SECRET ?? '');
+      stage = 'verify-factor-and-create-session';
       const session = await this.finalize({
         appId: input.appId,
         appSlug: input.appSlug,
@@ -126,6 +132,19 @@ export class SessionFinalizerService {
       return session;
     } catch (error) {
       if (error instanceof HttpException) throw error;
+      const candidate = error as { name?: unknown; code?: unknown; table?: unknown; column?: unknown; constraint?: unknown; stack?: unknown };
+      const stackLocation = typeof candidate?.stack === 'string'
+        ? candidate.stack.split('\n').map((line) => line.trim()).find((line) => line.includes(' at '))
+        : undefined;
+      this.logger.error(`MFA sign-in failed: ${JSON.stringify({
+        stage,
+        name: typeof candidate?.name === 'string' ? candidate.name : 'UnknownError',
+        code: typeof candidate?.code === 'string' ? candidate.code : undefined,
+        table: typeof candidate?.table === 'string' ? candidate.table : undefined,
+        column: typeof candidate?.column === 'string' ? candidate.column : undefined,
+        constraint: typeof candidate?.constraint === 'string' ? candidate.constraint : undefined,
+        stackLocation,
+      })}`);
       throw new ServiceUnavailableException('MFA sign-in is temporarily unavailable.');
     }
   }
@@ -140,6 +159,7 @@ export class SessionFinalizerService {
     const hardExpiry = new Date(nowDate.getTime() + 30 * 24 * 60 * 60 * 1000);
     let result: SessionFinalizationResult = undefined;
     let invalidMfa = false;
+    let mfaAttemptsRemaining: number | undefined;
 
     await this.dataSource.transaction(async (tx) => {
       await this.loginAttempts.lockSubject(tx, input.appId, identifierHash);
@@ -227,8 +247,10 @@ export class SessionFinalizerService {
       let completedMfaMethod: string | null = null;
       if (mfaCompletion) {
         const completed = await this.verifyMfaContinuation(tx, input, mfaCompletion);
-        if (!completed) {
+        if (!completed || 'invalidAttemptsRemaining' in completed) {
           invalidMfa = true;
+          if (completed && 'invalidAttemptsRemaining' in completed)
+            mfaAttemptsRemaining = completed.invalidAttemptsRemaining;
           return;
         }
         completedMfaMethod = completed.method;
@@ -420,7 +442,21 @@ export class SessionFinalizerService {
       });
     });
 
-    if (invalidMfa) throw new BadRequestException('The MFA code is invalid, expired, or already used.');
+    if (invalidMfa) {
+      const attemptsRemaining = mfaAttemptsRemaining;
+      if (attemptsRemaining === undefined)
+        throw new BadRequestException('The MFA continuation is invalid, expired, or already used.');
+      throw new BadRequestException({
+        message: attemptsRemaining === 0
+          ? 'Too many incorrect verification attempts. Please sign in again.'
+          : 'The verification code is incorrect or expired. Please try again.',
+        code: attemptsRemaining === 0 ? 'MFA_ATTEMPTS_EXHAUSTED' : 'MFA_INVALID_PROOF',
+        details: {
+          attemptsRemaining: attemptsRemaining ?? 0,
+          canRetry: attemptsRemaining !== undefined && attemptsRemaining > 0,
+        },
+      });
+    }
     return result;
   }
 
@@ -434,7 +470,7 @@ export class SessionFinalizerService {
     identifierHash?: string;
     markDeviceVerified: boolean;
     deviceBound: boolean;
-  } | undefined> {
+  } | { invalidAttemptsRemaining: number } | undefined> {
     const [pending] = await tx.query(
       `SELECT id, credential_version, primary_method, identifier_hash, device_hash,
               mark_device_verified, attempt_count, expires_at, consumed_at
@@ -444,8 +480,9 @@ export class SessionFinalizerService {
       [completion.tokenDigest, input.appId, input.userId],
     );
     if (!pending || pending.consumed_at || new Date(pending.expires_at) <= new Date() ||
-        String(pending.credential_version) !== input.credentialVersion || Number(pending.attempt_count) >= 5)
+        String(pending.credential_version) !== input.credentialVersion)
       return undefined;
+    if (Number(pending.attempt_count) >= 5) return { invalidAttemptsRemaining: 0 };
 
     const bound = pending.device_hash ? Buffer.from(pending.device_hash) : undefined;
     if (bound) {
@@ -530,14 +567,18 @@ export class SessionFinalizerService {
     };
   }
 
-  private async recordInvalidMfaAttempt(tx: import('typeorm').EntityManager, pending: Record<string, any>) {
+  private async recordInvalidMfaAttempt(
+    tx: import('typeorm').EntityManager,
+    pending: Record<string, any>,
+  ): Promise<{ invalidAttemptsRemaining: number }> {
     const attempts = Math.min(5, Number(pending.attempt_count) + 1);
     await tx.query(
       `UPDATE auth.mfa_pending_signins
-       SET attempt_count = $2, consumed_at = CASE WHEN $2 >= 5 THEN now() ELSE consumed_at END
+       SET attempt_count = $2::smallint,
+           consumed_at = CASE WHEN $2::smallint >= 5 THEN now() ELSE consumed_at END
        WHERE id = $1`,
       [pending.id, attempts],
     );
-    return undefined;
+    return { invalidAttemptsRemaining: Math.max(0, 5 - attempts) };
   }
 }

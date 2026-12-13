@@ -14,12 +14,14 @@ const deviceId = "device_12345678901234567890";
 const completionAuthorization = "Use the same active app credential as primary sign-in. No user access token is needed. If primary sign-in included deviceId, send that same value here.";
 const completionRateLimit = "Five MFA verification attempts per app account each minute. Follow Retry-After when limited.";
 const completionErrors = [
-  "400 · The factor proof or pending sign-in is invalid, expired, exhausted, or already used.",
+  "400 · MFA_INVALID_PROOF means the code was incorrect or expired. Reuse the same pendingToken while attempts remain. The response includes attemptsRemaining and canRetry.",
+  "400 · MFA_ATTEMPTS_EXHAUSTED means five attempts were used. Start sign-in again with your primary credential.",
+  "400 · An invalid, expired, or already used pending sign-in requires a new sign-in.",
   "401 · The pending account is locked or no longer eligible.",
   "403 · The app or source IP does not have access.",
   "409 · Account state changed. Start a new sign-in.",
   "429 · Too many verification attempts. Follow Retry-After.",
-  "503 · Sign-in is temporarily unavailable.",
+  "503 · Sign-in is temporarily unavailable because of a service or storage failure. Retry only after checking service availability.",
 ];
 const completionResponse = `{
   "message": "Welcome, Sam! You are signed in.",
