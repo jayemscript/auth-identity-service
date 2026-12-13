@@ -72,12 +72,80 @@ export class SessionFinalizerService {
   ) {}
 
   async execute(input: SessionFinalizationInput): Promise<SessionFinalizationResult> {
+    let stage = 'prepare';
     try {
-      return await this.finalize(input);
+      return await this.finalize(input, undefined, (nextStage) => { stage = nextStage; });
     } catch (error) {
+      if (error instanceof HttpException && error.getStatus() < 500) throw error;
+      this.logFinalizationFailure(stage, error);
       if (error instanceof HttpException) throw error;
       throw new ServiceUnavailableException('Sign-in is temporarily unavailable.');
     }
+  }
+
+  private logFinalizationFailure(stage: string, error: unknown): void {
+    const details: Array<Record<string, unknown>> = [];
+    const seen = new Set<unknown>();
+    let current: unknown = error;
+
+    for (let depth = 0; current && depth < 4 && !seen.has(current); depth += 1) {
+      seen.add(current);
+      const candidate = current as {
+        name?: unknown;
+        message?: unknown;
+        code?: unknown;
+        table?: unknown;
+        column?: unknown;
+        constraint?: unknown;
+        schema?: unknown;
+        severity?: unknown;
+        routine?: unknown;
+        detail?: unknown;
+        where?: unknown;
+        position?: unknown;
+        file?: unknown;
+        line?: unknown;
+        stack?: unknown;
+        cause?: unknown;
+        driverError?: unknown;
+      };
+      const stackFrames = typeof candidate.stack === 'string'
+        ? candidate.stack.split('\n').map((line) => line.trim()).filter((line) => line.startsWith('at ')).join('\n')
+        : undefined;
+      details.push({
+        name: typeof candidate.name === 'string' ? candidate.name : 'UnknownError',
+        message: typeof candidate.message === 'string' ? this.redactDiagnosticText(candidate.message) : undefined,
+        detail: typeof candidate.detail === 'string' ? this.redactDiagnosticText(candidate.detail) : undefined,
+        where: typeof candidate.where === 'string' ? this.redactDiagnosticText(candidate.where) : undefined,
+        code: typeof candidate.code === 'string' ? candidate.code : undefined,
+        severity: typeof candidate.severity === 'string' ? candidate.severity : undefined,
+        schema: typeof candidate.schema === 'string' ? candidate.schema : undefined,
+        table: typeof candidate.table === 'string' ? candidate.table : undefined,
+        column: typeof candidate.column === 'string' ? candidate.column : undefined,
+        constraint: typeof candidate.constraint === 'string' ? candidate.constraint : undefined,
+        routine: typeof candidate.routine === 'string' ? candidate.routine : undefined,
+        position: typeof candidate.position === 'string' ? candidate.position : undefined,
+        file: typeof candidate.file === 'string' ? candidate.file : undefined,
+        line: typeof candidate.line === 'string' ? candidate.line : undefined,
+        stack: stackFrames ? this.redactDiagnosticText(stackFrames).slice(0, 12_000) : undefined,
+      });
+      current = candidate.driverError ?? candidate.cause;
+    }
+
+    const status = error instanceof HttpException ? error.getStatus() : undefined;
+    this.logger.error(`Sign-in session finalization failed: ${JSON.stringify({ stage, status, errors: details })}`);
+  }
+
+  private redactDiagnosticText(value: string): string {
+    return value
+      .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, '[REDACTED_EMAIL]')
+      .replace(/\+?[0-9][0-9 ()-]{7,}[0-9]/g, '[REDACTED_PHONE]')
+      .replace(/\bBearer\s+[^\s,;]+/gi, 'Bearer [REDACTED]')
+      .replace(/\b(?:access|refresh|pending|action|recovery)?[_ -]?token\s*[:=]\s*["']?[^\s,"'}]+/gi, '[REDACTED_TOKEN]')
+      .replace(/\b(?:api[_ -]?key|password|secret|proof)\s*[:=]\s*["']?[^\s,"'}]+/gi, '[REDACTED_CREDENTIAL]')
+      .replace(/Key\s+\(([^)]+)\)=\(([^)]*)\)/gi, 'Key ($1)=([REDACTED_VALUE])')
+      .replace(/Failing row contains\s*\([^)]*\)/gi, 'Failing row contains ([REDACTED_ROW])')
+      .slice(0, 12_000);
   }
 
   async executeMfa(input: {
@@ -149,7 +217,13 @@ export class SessionFinalizerService {
     }
   }
 
-  private async finalize(input: SessionFinalizationInput, mfaCompletion?: MfaCompletionInput & { tokenDigest: Buffer }): Promise<SessionFinalizationResult> {
+  private async finalize(
+    input: SessionFinalizationInput,
+    mfaCompletion?: MfaCompletionInput & { tokenDigest: Buffer },
+    onStage?: (stage: string) => void,
+  ): Promise<SessionFinalizationResult> {
+    const setStage = (stage: string) => onStage?.(stage);
+    setStage('validate-signing-configuration');
     const loginSecret = process.env.LOGIN_SUBJECT_HMAC_SECRET;
     if (!loginSecret) throw new ServiceUnavailableException('Sign-in is temporarily unavailable.');
     const identifierHash = input.identifierHash ?? digestLoginSubject(input.userId, loginSecret);
@@ -161,17 +235,22 @@ export class SessionFinalizerService {
     let invalidMfa = false;
     let mfaAttemptsRemaining: number | undefined;
 
+    setStage('start-session-transaction');
     await this.dataSource.transaction(async (tx) => {
+      setStage('lock-login-subject');
       await this.loginAttempts.lockSubject(tx, input.appId, identifierHash);
+      setStage('check-account-lockout');
       if (await this.loginAttempts.isLocked(tx, input.appId, identifierHash))
         throw new UnauthorizedException('The email, username, or password is incorrect.');
 
+      setStage('lock-application');
       const [app] = await tx.query(
         `SELECT id FROM apps.applications WHERE id = $1 AND slug = $2 AND status = 'active' FOR UPDATE`,
         [input.appId, input.appSlug],
       );
       if (!app) throw new UnauthorizedException('This app could not be found or is currently unavailable.');
 
+      setStage('lock-account-and-configuration');
       const [user] = await tx.query(
         `SELECT users.id, users.name, users.email::text AS email,
                 users.login_method, users.login_phone_number,
@@ -184,6 +263,7 @@ export class SessionFinalizerService {
          FOR UPDATE OF users, config`,
         [input.userId, input.appId],
       );
+      setStage('validate-account-state-and-version');
       if (!user) {
         if (input.staleStateIsConflict)
           throw new ConflictException('The account changed after proof verification. Request a new challenge.');
@@ -214,6 +294,7 @@ export class SessionFinalizerService {
       if (!loginContactVerifiedAt && input.staleStateIsConflict)
         throw new ConflictException('The account sign-in contact is no longer verified. Request a new challenge.');
 
+      setStage('check-source-ip-policy');
       if (input.ipAddress)
         await this.securityRules.checkIp(tx, {
           applicationId: input.appId,
@@ -221,6 +302,7 @@ export class SessionFinalizerService {
           operation: 'login',
         });
 
+      setStage('check-login-contact-verification');
       if (!loginContactVerifiedAt) {
         const message = loginMethod === 'phone'
           ? 'Verify your phone number before signing in to this app.'
@@ -235,6 +317,7 @@ export class SessionFinalizerService {
         throw new UnauthorizedException(message);
       }
 
+      setStage('check-device-verification');
       if (input.requireVerifiedDevice) {
         if (!input.deviceId || !await this.devices.isVerified(tx, {
           applicationId: input.appId,
@@ -244,8 +327,10 @@ export class SessionFinalizerService {
         })) return;
       }
 
+      setStage('check-mfa-requirement');
       let completedMfaMethod: string | null = null;
       if (mfaCompletion) {
+        setStage('verify-mfa-continuation');
         const completed = await this.verifyMfaContinuation(tx, input, mfaCompletion);
         if (!completed || 'invalidAttemptsRemaining' in completed) {
           invalidMfa = true;
@@ -259,6 +344,7 @@ export class SessionFinalizerService {
         input.markDeviceVerified = completed.markDeviceVerified;
         if (!completed.deviceBound) input.deviceId = undefined;
       } else {
+        setStage('load-mfa-factors');
         const factors = await tx.query(
           `SELECT method FROM auth.mfa_factors WHERE application_id = $1 AND user_id = $2
            ORDER BY CASE method WHEN 'totp' THEN 1 WHEN 'sms' THEN 2 WHEN 'passkey' THEN 3 END
@@ -271,6 +357,7 @@ export class SessionFinalizerService {
              WHERE application_id = $1 AND user_id = $2 AND consumed_at IS NULL`,
             [input.appId, input.userId],
           ) as Array<{ count: number }>;
+          setStage('create-mfa-continuation');
           const pendingToken = this.mfaCryptography.generatePendingToken();
           const expiresAt = new Date(nowDate.getTime() + 5 * 60_000);
           const deviceHash = input.deviceId
@@ -310,6 +397,7 @@ export class SessionFinalizerService {
         }
       }
 
+      setStage('recognize-and-trust-device');
       let deviceRowId: string | null = null;
       if (input.deviceId) {
         const recognized = await this.devices.recognize(tx, {
@@ -333,6 +421,7 @@ export class SessionFinalizerService {
           );
       }
 
+      setStage('enforce-session-cap');
       const sessionCap = 3;
       const [{ count }] = await tx.query(
         `SELECT count(*)::int AS count FROM auth.sessions
@@ -385,6 +474,7 @@ export class SessionFinalizerService {
       const refreshLifetime = Math.max(1, Math.floor((idleExpiry.getTime() - Date.now()) / 1000));
       const accessExpiresAt = now + Math.min(15 * 60, refreshLifetime);
       const claims = { sub: input.userId, aud: input.appSlug, sid: sessionId, iat: now };
+      setStage('sign-session-tokens');
       const accessToken = await signAccessToken({
         ...claims, typ: 'access', exp: accessExpiresAt, iss: 'auth-identity-service',
       });
@@ -398,6 +488,7 @@ export class SessionFinalizerService {
         },
       );
 
+      setStage('insert-session');
       await tx.query(
         `INSERT INTO auth.sessions
            (id, token, user_id, expires_at, ip_address, application_id,
@@ -407,18 +498,21 @@ export class SessionFinalizerService {
         [sessionId, sessionToken, input.userId, idleExpiry, normalizeIpAddress(input.ipAddress), input.appId, hardExpiry, deviceRowId,
           completedMfaMethod, completedMfaMethod ? nowDate : null],
       );
+      setStage('record-password-success');
       if (input.recordPasswordSuccess)
         await this.loginAttempts.recordSuccess(tx, {
           applicationId: input.appId,
           identifierHash,
           userId: input.userId,
         });
+      setStage('write-session-audit');
       await this.auditLog.execute(tx, {
         applicationId: input.appId,
         targetUserId: input.userId,
         action: 'session.created',
         changes: { sessionId },
       });
+      setStage('publish-session-created-event');
       await this.publishEvent.execute(tx, {
         applicationId: input.appId,
         eventType: 'session.created',
@@ -426,6 +520,7 @@ export class SessionFinalizerService {
         aggregateId: sessionId,
         payload: { sessionId, userId: input.userId },
       });
+      setStage('update-first-login');
       await tx.query(
         `UPDATE identity.users SET first_login_at = COALESCE(first_login_at, now())
          WHERE id = $1 AND application_id = $2 AND deleted_at IS NULL`,
@@ -440,6 +535,7 @@ export class SessionFinalizerService {
         accessTokenExpiresAt: new Date(accessExpiresAt * 1000).toISOString(),
         refreshTokenExpiresAt: idleExpiry.toISOString(),
       });
+      setStage('commit-session-transaction');
     });
 
     if (invalidMfa) {
@@ -457,6 +553,7 @@ export class SessionFinalizerService {
         },
       });
     }
+    setStage('complete');
     return result;
   }
 
